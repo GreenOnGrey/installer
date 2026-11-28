@@ -14,7 +14,7 @@ Commands, parameters, exit codes and the JSON result of `./installer`. The defau
 | `./installer uninstall [--yes]` | Removes what the installer installed. External storages and their data stay. `down` is a hidden synonym |
 | `./installer help` | The help |
 
-Services of `update`: `nabu-core`, `nabu-web`, `hammurapi-core`, `hammurapi-web`, `mcp-servers`.
+Services of `update`: `nabu-asr`, `nabu-core`, `nabu-web`, `hammurapi-core`, `hammurapi-web`, `mcp-servers`.
 
 `install` and `update` in a terminal ask for exactly the required values the configuration lacks, so a run that failed for a missing secret does not need the whole wizard again. A secret is read without echo, stays in the environment of the run and is kept in the cluster after a successful install; other answers are written into the config file. Without a terminal the run prints every missing value and exits with code `2`.
 
@@ -158,8 +158,13 @@ Built-in or external, each on its own ([resources.md](resources.md)).
 | `HAMMURAPI_GITLAB_CLIENT_SECRET` | secret | Its secret |
 | `HAMMURAPI_GITLAB_BOT_TOKEN` | secret | `gitlab`: the token of the bot, scope `api`, a Maintainer of the project of specifications |
 | `HAMMURAPI_SPEC_REPO` | empty | The repository of specifications: `owner/name` on GitHub, `group/project` (subgroups too) on GitLab |
-| `NABU_WHISPER` | `true` | Speech recognition of Nabu |
-| `NABU_WHISPER_MODEL` | `small` | `tiny`, `base`, `small`, `medium`, `large-v3` or `large-v3-turbo` |
+| `NABU_ASR` | `true` | Speech recognition of Nabu, the chart `nabu-asr` with the lanes `live` (voice on the site and voice messages) and `batch` (recordings of meetings) |
+| `NABU_ASR_ENGINE` | `whisper` | The engine of the live lane: `whisper` or `gigaam` |
+| `NABU_ASR_MODEL` | `small` | The model of the live lane: `tiny`, `base`, `small`, `medium`, `large-v3`, `large-v3-turbo`, `v4_rnnt` or `v4_ctc` |
+| `NABU_ASR_BATCH_ENGINE` | `whisper` | The engine of the batch lane: `whisper` or `gigaam` |
+| `NABU_ASR_BATCH_MODEL` | `large-v3-turbo` | The model of the batch lane |
+| `NABU_ASR_BATCH_REPLICAS` | `1` | Replicas of the batch lane: one meeting is recognised at a time per replica (`MEETING_CONCURRENCY`) |
+| `NABU_SPACE_QUOTA` | `20GB` | The personal space of one user of Nabu, from `1GB` to `100GB`: files, voice and the audio of meetings. `nabu-core` applies it to every user at its start |
 | `NABU_SANDBOX_CUSTOM_IMAGES` | `false` | Administrators may create sandbox profiles from custom images |
 | `NABU_SANDBOX_IMAGE_PREFIXES` | empty | Allowed prefixes of those images, comma-separated, each ending with `/` |
 | `NABU_SANDBOX_PULL_SECRETS` | empty | Registry secrets of the sandbox namespace |

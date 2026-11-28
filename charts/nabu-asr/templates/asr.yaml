@@ -1,0 +1,144 @@
+{{- range $lane := list "live" "batch" }}
+{{- $root := $ }}
+{{- $settings := index $root.Values $lane }}
+{{- if $settings.enabled }}
+{{- $pc := index $root.Values.priorityClasses $lane }}
+{{- if and $pc.create $settings.priorityClassName }}
+---
+# FTR.NAB.MEM-0003 arch §4: the live lane keeps its capacity, the batch lane gives way to the stand.
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: {{ $settings.priorityClassName }}
+  labels: {{- include "nabu-asr.labels" $root | nindent 4 }}
+value: {{ $pc.value }}
+globalDefault: false
+description: {{ printf "Nabu ASR, lane %s (FTR.NAB.MEM-0003)" $lane | quote }}
+{{- end }}
+{{- if not $settings.cache.existingClaim }}
+---
+# The weights of the engine: the image carries none, the first start downloads them here (tech §2).
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "nabu-asr.cache" (dict "root" $root "lane" $lane "settings" $settings) }}
+  labels: {{- include "nabu-asr.labels" $root | nindent 4 }}
+    app.kubernetes.io/component: {{ $lane }}
+spec:
+  accessModes: [ReadWriteOnce]
+  {{- with $settings.cache.storageClassName }}
+  storageClassName: {{ . }}
+  {{- end }}
+  resources: { requests: { storage: {{ $settings.cache.storage }} } }
+{{- end }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "nabu-asr.name" (dict "root" $root "lane" $lane) }}
+  labels: {{- include "nabu-asr.labels" $root | nindent 4 }}
+    app.kubernetes.io/component: {{ $lane }}
+spec:
+  replicas: {{ $settings.replicas }}
+  # One pod at a time: the volume of weights is ReadWriteOnce (tech §2).
+  strategy: { type: Recreate }
+  selector:
+    matchLabels: {{- include "nabu-asr.selector" (dict "root" $root "lane" $lane) | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "nabu-asr.labels" $root | nindent 8 }}
+        app.kubernetes.io/component: {{ $lane }}
+      annotations:
+        # FTR.NAB.MEM-0003 R9: the scrape job hammurapi of the stand reads /metrics of every lane.
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8080"
+    spec:
+      {{- with $root.Values.imagePullSecrets }}
+      imagePullSecrets: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $settings.priorityClassName }}
+      priorityClassName: {{ . }}
+      {{- end }}
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: asr
+          image: {{ include "nabu-asr.image" $root }}
+          imagePullPolicy: {{ $root.Values.image.pullPolicy }}
+          ports: [{ name: http, containerPort: 8080 }]
+          env:
+            - { name: ASR_LANE, value: {{ $lane | quote }} }
+            - { name: ASR_ENGINE, value: {{ $settings.engine | quote }} }
+            - { name: ASR_MODEL, value: {{ $settings.model | quote }} }
+            - { name: ASR_MODEL_PATH, value: /models }
+            - { name: ASR_TIMEOUT, value: {{ $root.Values.timeout | quote }} }
+            {{- with $root.Values.modelRevision }}
+            - { name: ASR_MODEL_REVISION, value: {{ . | quote }} }
+            {{- end }}
+            # The engine may write its caches next to the weights, not into the read-only root.
+            - { name: HOME, value: /tmp }
+          readinessProbe: { httpGet: { path: /healthz, port: http }, periodSeconds: 10 }
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            initialDelaySeconds: 30
+            periodSeconds: 20
+            failureThreshold: 3
+          startupProbe:
+            # The first start downloads the weights; /healthz answers only when the model is loaded.
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 10
+            failureThreshold: 180
+          resources: {{- toYaml $settings.resources | nindent 12 }}
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          volumeMounts:
+            - { name: models, mountPath: /models }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: models
+          persistentVolumeClaim: { claimName: {{ include "nabu-asr.cache" (dict "root" $root "lane" $lane "settings" $settings) }} }
+        - { name: tmp, emptyDir: { sizeLimit: 8Gi } }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "nabu-asr.name" (dict "root" $root "lane" $lane) }}
+  labels: {{- include "nabu-asr.labels" $root | nindent 4 }}
+    app.kubernetes.io/component: {{ $lane }}
+spec:
+  selector: {{- include "nabu-asr.selector" (dict "root" $root "lane" $lane) | nindent 4 }}
+  ports: [{ name: http, port: 8080, targetPort: http }]
+{{- end }}
+{{- end }}
+{{- if or .Values.live.enabled .Values.batch.enabled }}
+---
+# FTR.NAB.MEM-0003 arch §7: only api and worker of nabu-core reach the recogniser; outwards, DNS and
+# HTTPS for the weights on the first start.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: nabu-asr
+  labels: {{- include "nabu-asr.labels" . | nindent 4 }}
+spec:
+  podSelector: { matchLabels: { app.kubernetes.io/name: nabu-asr, app.kubernetes.io/instance: {{ .Release.Name }} } }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: {{ .Values.nabuNamespace }} } }
+          podSelector: { matchLabels: { app.kubernetes.io/name: nabu, app.kubernetes.io/component: api } }
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: {{ .Values.nabuNamespace }} } }
+          podSelector: { matchLabels: { app.kubernetes.io/name: nabu, app.kubernetes.io/component: worker } }
+      ports: [{ port: 8080 }]
+  egress:
+    - to:
+        - namespaceSelector: {}
+          podSelector: { matchLabels: { k8s-app: kube-dns } }
+      ports: [{ port: 53, protocol: UDP }, { port: 53, protocol: TCP }]
+    - to: [{ ipBlock: { cidr: 0.0.0.0/0, except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16] } }]
+      ports: [{ port: 443 }]
+{{- end }}

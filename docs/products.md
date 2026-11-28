@@ -27,7 +27,16 @@ A component that its own CI has deployed, with no record of the installer in the
 
 The model key of the first connection, `BOOTSTRAP_LLM_API_KEY`, is optional. Without it, add a model connection in the admin area of Nabu.
 
-The encryption key of Nabu (`SECRETS_KEY`) is generated once and never changes on a rollout. Speech recognition (`NABU_WHISPER`) and custom sandbox images (`NABU_SANDBOX_*`) are in [reference.md](reference.md#products).
+The encryption key of Nabu (`SECRETS_KEY`) is generated once and never changes on a rollout. Speech recognition (`NABU_ASR_*`) and custom sandbox images (`NABU_SANDBOX_*`) are in [reference.md](reference.md#products).
+
+The recogniser is its own chart, `nabu-asr`, with two lanes: `live` for voice on the site and voice messages of
+messengers, and `batch` for recordings of meetings. One meeting is recognised by one replica of the batch lane;
+`NABU_ASR_BATCH_REPLICAS` sets both its replicas and `MEETING_CONCURRENCY` of Nabu. The image carries no weights:
+each lane downloads them on the first start into a volume of its own, and the first start therefore takes minutes.
+`NABU_SPACE_QUOTA` is the personal space of one user — files, voice and the audio of meetings — from 1GB to 100GB,
+20GB by default; Nabu applies it to every user at its start, including those created earlier. The Grafana dashboard
+`Nabu ASR` shows both lanes: requests and errors, queue and wait, recognition and request time, audio minutes, the
+engine and model of each lane, and CPU, memory, throttling and restarts of its pods.
 
 ## Hammurapi
 

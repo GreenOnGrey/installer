@@ -7,7 +7,7 @@ Guide for coding agents and developers working in this repository.
 Hammurapi is five repositories checked out side by side: `hammurapi-core` (Go backend),
 `hammurapi-web` (SPA), `hammurapi` (public docs, Helm chart, reusable deploy workflow),
 `installer` (this one: the stand, the charts of Hammurapi, of Nabu and of the site) and
-`hammurapi-specs`. Nabu (`nabu-core`, `nabu-web`, `nabu` — FTR.NAB.CMN-0001) runs on the same stand;
+`hammurapi-specs`. Nabu (`nabu-core`, `nabu-web`, `nabu`, `nabu-asr` — FTR.NAB.CMN-0001) runs on the same stand;
 its charts and `bin/nabu-deploy` live here too, exactly like those of Hammurapi. The site of GreenOnGrey
 (`landing` — FTR.LND.WEB-0001) runs here as well: namespace `landing`, host `web.<domain>`.
 
@@ -115,3 +115,9 @@ tag only after `up` succeeds. Core and web install a chart by `CHART_VERSION` in
 `deploy/versions.env`. After production takes a pushed tag, the job `release` publishes `installer.tar.gz` of the
 tag (`.github/scripts/release-archive.sh`), its SHA-256 and a keyless cosign signature to the GitHub
 Release. A broken tag is fixed by a new tag, not by moving the old one.
+
+## Commits and pull requests
+
+Every commit and every pull request is written in English. The subject of a commit starts with the feature id,
+for example `FTR.NAB.MEM-0003: hide the chart table button by default`; a change of several features names the
+primary one in the subject and the rest in the body.

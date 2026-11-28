@@ -293,8 +293,8 @@ resolve_model_address() {
 # nabu_payload <component> — the stdin of bin/nabu-deploy. Secrets reach jq through the environment.
 nabu_payload() {
   local repo=${NABU_IMAGE_REPO:-ghcr.io/greenongrey}
-  if [[ $1 == nabu-web ]]; then
-    jq -cn --arg image "$repo/nabu-web" '{image: $image}'
+  if [[ $1 == nabu-web || $1 == nabu-asr ]]; then
+    jq -cn --arg image "$repo/$1" '{image: $image}'
     return
   fi
   local github_secret="" oidc_secret=""
@@ -436,6 +436,17 @@ deploy_products() {
   save_product_inputs
   # api of Nabu restarts by the fingerprint of its environment inside bin/nabu-deploy (R17a).
   if has_product nabu; then
+    # FTR.NAB.MEM-0003: the recogniser before the api and the worker that call it; NABU_ASR=false leaves
+    # voice and meeting notes unavailable, and the chart of core gets no address of a lane. A Nabu of its
+    # own CI keeps its recogniser too: the installer leaves the whole product alone.
+    if nabu_of_ci; then
+      warn "Nabu was rolled out by its own CI, not by the installer: nabu-asr is left alone"
+      RESULT_SKIPPED+=("nabu-asr")
+    elif [[ ${NABU_ASR:-true} == true ]]; then
+      deploy_component nabu-deploy "$(nabu_ns)" nabu-asr "$NABU_ASR_VERSION" "$NABU_CHART_VERSION"
+    else
+      warn "NABU_ASR=false: speech recognition and meeting notes of Nabu are unavailable"
+    fi
     deploy_pair nabu-deploy "$(nabu_ns)" nabu "$NABU_CORE_VERSION" "$NABU_WEB_VERSION" "$NABU_CHART_VERSION"
   fi
   if has_product hammurapi; then
@@ -459,6 +470,7 @@ deploy_products_of() {
   ensure_nabu_client
   save_product_inputs
   case $component in
+    nabu-asr) [[ ${NABU_ASR:-true} == true ]] || die "$E_USAGE" "nabu-asr is off (NABU_ASR=false)" ;;
     nabu-*) script=nabu-deploy ns=$(nabu_ns) chart=$NABU_CHART_VERSION ;;
     hammurapi-*) script=hammurapi-deploy ns=$(hammurapi_ns) chart=$HAMMURAPI_CHART_VERSION ;;
   esac

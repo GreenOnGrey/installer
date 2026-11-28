@@ -18,8 +18,8 @@ load helpers
   done
 }
 
-@test "R7: eight dashboards (six of the stand, sandboxes and agents of Nabu); the MCP dashboard is in the mcps chart" {
-  [ "$(find "$ROOT/dashboards" -name '*.json' | wc -l)" -eq 8 ]
+@test "R7: nine dashboards (six of the stand, ASR, sandboxes and agents of Nabu); the MCP dashboard is in the mcps chart" {
+  [ "$(find "$ROOT/dashboards" -name '*.json' | wc -l)" -eq 9 ]
 }
 
 @test "PORT-01: no cloud API calls outside docs/, tests/e2e and .github" {

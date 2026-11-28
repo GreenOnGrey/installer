@@ -68,8 +68,9 @@ installed() {
   installed '{"nabu-core":"v0.3.4","nabu-web":"v0.3.4"}' '{}'
   NABU_CORE_VERSION=v0.4.0
   run update_plan
-  [[ ${lines[0]} == $'nabu-core\tv0.3.4\tv0.4.0' ]]
-  [[ ${lines[1]} == $'nabu-web\tv0.3.4\t'* ]]
+  [[ ${lines[0]} == $'nabu-asr\t-\t'"$NABU_ASR_VERSION" ]]
+  [[ ${lines[1]} == $'nabu-core\tv0.3.4\tv0.4.0' ]]
+  [[ ${lines[2]} == $'nabu-web\tv0.3.4\t'* ]]
   UPDATE_SERVICE=nabu-web
   run update_plan
   [ "${#lines[@]}" -eq 1 ]

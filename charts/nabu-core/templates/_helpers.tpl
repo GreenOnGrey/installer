@@ -112,8 +112,15 @@ env:
   - { name: SANDBOX_PULL_SECRETS, value: {{ join "," $secrets | quote }} }
   - { name: SANDBOX_PROBE_TIMEOUT, value: {{ .Values.sandboxes.probeTimeout | quote }} }
   - { name: PI_VERSION, value: {{ .Values.piVersion | default "" | quote }} }
-  {{- if .Values.whisper.enabled }}
-  - { name: WHISPER_URL, value: "http://whisper.{{ .Release.Namespace }}.svc:9000" }
+  {{- if .Values.asr.enabled }}
+  {{- $asrNs := .Values.asr.namespace | default .Release.Namespace }}
+  # FTR.NAB.MEM-0003 tech §7: the recogniser chart nabu-asr (lanes live and batch); the old WHISPER_URL
+  # stays an alias of ASR_URL for one version (tech decision 8).
+  - { name: ASR_URL, value: {{ printf "http://nabu-asr-live.%s.svc:8080" $asrNs | quote }} }
+  - { name: ASR_BATCH_URL, value: {{ printf "http://nabu-asr-batch.%s.svc:8080" $asrNs | quote }} }
+  - { name: WHISPER_URL, value: {{ printf "http://nabu-asr-live.%s.svc:8080" $asrNs | quote }} }
+  - { name: MEETING_CONCURRENCY, value: {{ .Values.asr.batchReplicas | quote }} }
+  - { name: MEETING_ASR_TIMEOUT, value: {{ .Values.asr.timeout | quote }} }
   {{- end }}
   - { name: POD_IP, valueFrom: { fieldRef: { fieldPath: status.podIP } } }
   - { name: DATABASE_URL, valueFrom: { secretKeyRef: { name: {{ .Values.existingSecrets.postgres }}, key: uri } } }

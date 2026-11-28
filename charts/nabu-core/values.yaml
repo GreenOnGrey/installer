@@ -85,7 +85,9 @@ sandboxes:
   idleTimeout: 30m
   cpu: "1"
   memory: 1Gi
-  spaceQuota: 5GB
+  # The personal space of one user (SPACE_QUOTA): files, voice and the audio of meetings. Applied to every
+  # user at the start, not only to new ones (FTR.NAB.MEM-0003 tech §6).
+  spaceQuota: 20GB
   # CIDRs sandboxes may connect to (package registries and so on).
   egressAllow: []
   # Built-in profiles of sandbox images (FTR.NAB.CMN-0008): repository; the tag is
@@ -121,16 +123,19 @@ ingress:
 cleaner:
   schedule: "30 3 * * *"
 
-# Speech recognition (FTR.NAB.CHAT-0001 R19): the stand's option NABU_WHISPER.
-# small on CPU with int8; large-v3-turbo is more accurate on Russian but heavier.
-whisper:
-  enabled: false
-  image: onerahmet/openai-whisper-asr-webservice:v2.0.0
-  model: small
-  quantization: int8
-  storage: 2Gi
-  # the recognizer idles between messages: a small request leaves room for the pods of agents
-  resources: { requests: { cpu: 50m, memory: 1Gi }, limits: { cpu: "2", memory: 2Gi } }
+# Speech recognition (FTR.NAB.MEM-0003 tech §7): the chart nabu-asr, installed before this one. Its lanes
+# live and batch are separate Deployments; core only calls them.
+asr:
+  # false: no ASR_URL and no ASR_BATCH_URL — voice and meeting notes are unavailable. The recogniser
+  # itself is the release nabu-asr of the stand (NABU_ASR).
+  enabled: true
+  # The namespace of the recogniser; empty — the namespace of this release. Its lanes are the services
+  # nabu-asr-live and nabu-asr-batch of the chart nabu-asr.
+  namespace: ""
+  # Replicas of the batch lane: one worker recognises one meeting at a time (MEETING_CONCURRENCY).
+  batchReplicas: 1
+  # MEETING_ASR_TIMEOUT: the longest recognition of a meeting; the batch lane's ASR_TIMEOUT is the same.
+  timeout: 2h
 
 # The egress gateway of sandboxes (FTR.HMR.CMN-0007 tech §3.5): sandboxes with
 # granted proxies go outside only through it; proxy addresses are in the Nabu admin area.

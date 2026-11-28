@@ -20,8 +20,9 @@ env:
   PROD_DIR: /opt/installer
 
 jobs:
-  # Charts hammurapi-core, hammurapi-web, nabu-core, nabu-web and landing in oci://ghcr.io/<organization>/charts:
-  # the chart version equals the stand's version (tech spec FTR.HMR.INFRA-0002, §11).
+  # Charts hammurapi-core, hammurapi-web, nabu-asr, nabu-core, nabu-web and landing in
+  # oci://ghcr.io/<organization>/charts: the chart version equals the stand's version
+  # (tech spec FTR.HMR.INFRA-0002, §11).
   publish-charts:
     runs-on: ubuntu-24.04  # pinned: ubuntu-latest is moving to Ubuntu 26
     permissions: { contents: read, packages: write }
@@ -53,7 +54,7 @@ jobs:
           printf '%s' "$GH_TOKEN" | helm registry login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           mkdir -p dist
           echo "## Charts $VERSION" >>"$GITHUB_STEP_SUMMARY"
-          for chart in hammurapi-core hammurapi-web nabu-core nabu-web landing; do
+          for chart in hammurapi-core hammurapi-web nabu-asr nabu-core nabu-web landing; do
             # A repeated rollout (rollback) of the same tag: the version is in the registry, do not overwrite.
             if helm show chart "$repo/$chart" --version "$VERSION" >/dev/null 2>&1; then
               echo "- $repo/$chart:$VERSION is already published" >>"$GITHUB_STEP_SUMMARY"
