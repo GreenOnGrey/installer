@@ -18,6 +18,15 @@ load helpers
   done
 }
 
+@test "OBS-06: the targets of a panel have unique refIds" {
+  local f dup
+  for f in "$ROOT"/dashboards/*.json; do
+    dup=$(jq -r '[.. | objects | select(has("targets")) | [.targets[].refId]
+      | select(length != (unique | length)) | .[0]] | unique | join(",")' "$f")
+    [ -z "$dup" ] || { echo "$f: duplicate refId $dup"; return 1; }
+  done
+}
+
 @test "R7: nine dashboards (six of the stand, ASR, sandboxes and agents of Nabu); the MCP dashboard is in the mcps chart" {
   [ "$(find "$ROOT/dashboards" -name '*.json' | wc -l)" -eq 9 ]
 }
