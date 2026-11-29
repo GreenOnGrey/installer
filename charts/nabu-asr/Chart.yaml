@@ -1,0 +1,7 @@
+apiVersion: v2
+name: nabu-asr
+description: "Speech recognition of Nabu (FTR.NAB.MEM-0003): one image, the lanes live and batch"
+type: application
+# deploy-prod.yml of installer sets the version from the tag vX.Y.Z (like the other charts).
+version: 0.0.0
+appVersion: "0.0.0"

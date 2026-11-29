@@ -30,7 +30,7 @@ A failed service stops the update. Nothing is rolled back. The JSON result lists
 ./installer/installer update nabu-core --to v0.3.6     # to another version: a pin
 ```
 
-Services: `nabu-core`, `nabu-web`, `hammurapi-core`, `hammurapi-web`, `mcp-servers` (a chart version `X.Y.Z`). Only that service rolls out, and then the checks of the stand run.
+Services: `nabu-asr`, `nabu-core`, `nabu-web`, `hammurapi-core`, `hammurapi-web`, `mcp-servers` (a chart version `X.Y.Z`). Only that service rolls out, and then the checks of the stand run. `nabu-asr`, the recogniser, rolls out before `nabu-core`, which calls it.
 
 A version given with `--to` is a **pin**. `install` keeps it and `status` shows it. `update <service>` without `--to` removes the pin of that service, and `update` without a service removes all of them. A pin is stored only after its rollout succeeded.
 

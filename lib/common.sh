@@ -428,13 +428,27 @@ validate_config() {
   validate_public_config
   validate_grafana_auth
   validate_mcp_config
-  # FTR.NAB.CHAT-0001 R19: speech recognition of Nabu
-  case ${NABU_WHISPER:-false} in
+  # FTR.NAB.MEM-0003: speech recognition of Nabu and the personal space of one user
+  case ${NABU_ASR:-true} in
     true | false) ;;
-    *) die "$E_USAGE" "NABU_WHISPER must be true or false, not '$NABU_WHISPER'" ;;
+    *) die "$E_USAGE" "NABU_ASR must be true or false, not '$NABU_ASR'" ;;
   esac
-  [[ ${NABU_WHISPER_MODEL:-small} =~ ^(tiny|base|small|medium|large-v3|large-v3-turbo|turbo)$ ]] ||
-    die "$E_USAGE" "NABU_WHISPER_MODEL must be tiny, base, small, medium, large-v3 or large-v3-turbo"
+  local engine
+  for engine in "${NABU_ASR_ENGINE:-whisper}" "${NABU_ASR_BATCH_ENGINE:-whisper}"; do
+    case $engine in
+      whisper | gigaam) ;;
+      *) die "$E_USAGE" "NABU_ASR_ENGINE and NABU_ASR_BATCH_ENGINE must be whisper or gigaam, not '$engine'" ;;
+    esac
+  done
+  local model
+  for model in "${NABU_ASR_MODEL:-small}" "${NABU_ASR_BATCH_MODEL:-large-v3-turbo}"; do
+    [[ $model =~ ^[A-Za-z0-9._-]+$ ]] ||
+      die "$E_USAGE" "NABU_ASR_MODEL and NABU_ASR_BATCH_MODEL: a model name such as small, large-v3-turbo, v4_rnnt or v4_ctc, not '$model'"
+  done
+  [[ ${NABU_ASR_BATCH_REPLICAS:-1} =~ ^[1-9][0-9]*$ ]] ||
+    die "$E_USAGE" "NABU_ASR_BATCH_REPLICAS: a number of replicas from 1, not '$NABU_ASR_BATCH_REPLICAS'"
+  [[ ${NABU_SPACE_QUOTA:-20GB} =~ ^([1-9]|[1-9][0-9]|100)[Gg][Bb]$ ]] ||
+    die "$E_USAGE" "NABU_SPACE_QUOTA: the space of one user from 1GB to 100GB, such as 20GB, not '$NABU_SPACE_QUOTA'"
   # FTR.INFRA.INST-0001 R11: the networks of the models of the company network — CIDRs separated by commas, or the
   # host of the model in NABU_MODEL_ADDRESS, which resolve_model_address turns into /32 entries.
   local cidr='([0-9]{1,3}\.){3}[0-9]{1,3}/[0-9]{1,2}'

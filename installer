@@ -51,7 +51,7 @@ Commands:
              bring the install to the versions of this release; with a service, only it; --to pins
              it to a version (status shows the pin, update without a service removes all pins);
              in a terminal missing parameters are asked for, as install does.
-             Services: nabu-core nabu-web hammurapi-core hammurapi-web mcp-servers
+             Services: nabu-asr nabu-core nabu-web hammurapi-core hammurapi-web mcp-servers
   status     show the state of the cluster and components, run the checks, show resources
   creds      print addresses, secret names and passwords from Kubernetes secrets
   uninstall  remove what the installer installed: on minikube the profile with all its data, on an

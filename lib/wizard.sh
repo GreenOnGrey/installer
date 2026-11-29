@@ -187,12 +187,13 @@ ask_secret_file() {
   done
 }
 
-# wizard_steps — the steps of the wizard for the answers so far: Hammurapi, Models and the size of minikube
-# come and go with the products and the cluster, so the count may change after those answers.
+# wizard_steps — the steps of the wizard for the answers so far: Hammurapi, the personal space, Models and the
+# size of minikube come and go with the products and the cluster, so the count may change after those answers.
 wizard_steps() {
   local steps=("Where to install" "Products" "Domain and certificates" "Sign-in")
   [[ ${PRODUCTS:-} == *hammurapi* ]] && steps+=("Hammurapi")
   steps+=("Storages" "Observability" "MCP servers")
+  [[ ${NABU_MODE:-internal} == internal && ${PRODUCTS:-} == *nabu* ]] && steps+=("Personal space")
   [[ ${NABU_MODE:-internal} == internal ]] && steps+=("Models")
   [[ ${INSTALL_TARGET:-minikube} == minikube ]] && steps+=("Size of minikube")
   steps+=("Summary")
@@ -655,6 +656,19 @@ wizard_mcp_budget() {
   say_warn "The servers request more than the budget of the profile ($((budget / 1024)) GiB): turn some off or give the profile more memory."
 }
 
+# wizard_space — the personal space of one user of Nabu (FTR.NAB.MEM-0003 R7): the audio of meetings and the
+# files of the user live there. nabu-core brings the quota of every user, including those created earlier, to
+# this value at its start, so the answer changes an installed stand too.
+wizard_space() {
+  [[ ${NABU_MODE:-internal} == internal && ${PRODUCTS:-} == *nabu* ]] || return 0
+  wizard_section "Personal space"
+  say "Every user of Nabu has a personal space for files, voice messages and the audio of meetings." \
+    "The quota applies to all users at the start of Nabu, including those created earlier."
+  ask NABU_SPACE_QUOTA "The space of one user, 1GB to 100GB" '^([1-9]|[1-9][0-9]|100)[Gg][Bb]$' \
+    "a number with GB from 1GB to 100GB, such as 20GB" "20GB"
+}
+
+# wizard_extras — Models and the size of the minikube profile.
 wizard_extras() {
   if [[ $NABU_MODE == internal ]]; then
     wizard_section "Models"
@@ -807,6 +821,7 @@ cmd_wizard() {
     wizard_hammurapi
     wizard_storages
     wizard_mcp
+    wizard_space
     wizard_extras
     err=$(wizard_check) && break
     # The same failure after a second pass is in a key the wizard does not ask about.

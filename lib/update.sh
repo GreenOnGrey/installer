@@ -3,9 +3,11 @@
 # or one service to a version of its own (a pin) as an exception from the set.
 
 # The services of update in rollout order, and the variable of config/versions.env each one follows. The
+# recogniser nabu-asr (FTR.NAB.MEM-0003) goes before the core that calls it. The
 # MCP servers roll out with the stand (deploy_all), so their pin applies before it.
-readonly UPDATE_SERVICES=(nabu-core nabu-web hammurapi-core hammurapi-web mcp-servers)
-declare -grA SERVICE_VERSION_VAR=([nabu-core]=NABU_CORE_VERSION [nabu-web]=NABU_WEB_VERSION
+readonly UPDATE_SERVICES=(nabu-asr nabu-core nabu-web hammurapi-core hammurapi-web mcp-servers)
+declare -grA SERVICE_VERSION_VAR=([nabu-asr]=NABU_ASR_VERSION
+  [nabu-core]=NABU_CORE_VERSION [nabu-web]=NABU_WEB_VERSION
   [hammurapi-core]=HAMMURAPI_CORE_VERSION [hammurapi-web]=HAMMURAPI_WEB_VERSION [mcp-servers]=MCP_CHART_VERSION)
 readonly DOWNGRADE_ANNOTATION=greenongrey.tech/downgrade-safe-to
 
@@ -53,6 +55,7 @@ apply_pins() {
 # service_enabled <service> — the service is part of this install.
 service_enabled() {
   case $1 in
+    nabu-asr) has_product nabu && [[ ${NABU_ASR:-true} == true ]] ;;
     nabu-*) has_product nabu ;;
     hammurapi-*) has_product hammurapi ;;
     mcp-servers) mcp_enabled ;;

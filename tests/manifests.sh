@@ -241,7 +241,7 @@ nabu_charts() {
   printf '\nNabu charts\n'
   local dir=$OUT/nabu c f bad
   mkdir -p "$dir"
-  for c in nabu-core nabu-web; do
+  for c in nabu-core nabu-web nabu-asr; do
     f=$dir/$c.yaml
     if ! helm lint "$ROOT/charts/$c" --set image.tag=v1.0.0 --set publicBaseDomain=34-12-5-6.sslip.io >/dev/null 2>&1 ||
       ! helm template "$c" "$ROOT/charts/$c" -n nabu --kube-version "$KUBE_VERSION" \
@@ -304,6 +304,77 @@ nabu_charts() {
     pass "PRE-04: without profiles, one nabu-core image"
   else
     fail "PRE-04 without profiles: '$legacy'"
+  fi
+  # FTR.NAB.MEM-0003: one recogniser chart with two lanes, and one chart of core that calls it.
+  nabu_asr_chart "$dir"
+}
+
+# nabu_asr_chart — the recogniser of Nabu, and the addresses core has of it (FTR.NAB.MEM-0003 R2, R3).
+nabu_asr_chart() {
+  local dir=$1 asr core nodes
+  asr=$(docs_json "$dir/nabu-asr.yaml")
+  core=$(docs_json "$dir/nabu-core.yaml")
+  nodes=$(jq -r 'select(.kind == "Deployment") | "\(.metadata.name) \(.spec.replicas) \(.spec.template.spec.containers[0].env[]
+    | select(.name == "ASR_MODEL") | .value)"' <<<"$asr" | sort | tr '\n' ' ')
+  if [[ $nodes == "nabu-asr-batch 1 large-v3-turbo nabu-asr-live 1 small " ]]; then
+    pass "MEM-03: two Deployments of one image, live small and batch large-v3-turbo, one replica each"
+  else
+    fail "MEM-03: Deployments '$nodes'"
+  fi
+  if jq -e 'select(.kind == "Service") | .spec.ports[0].port == 8080' <<<"$asr" >/dev/null &&
+    [[ $(jq -rs '[.[] | select(.kind == "Service") | .metadata.name] | sort | join(" ")' <<<"$asr") == "nabu-asr-batch nabu-asr-live" ]]; then
+    pass "MEM-03: services nabu-asr-live and nabu-asr-batch on 8080"
+  else
+    fail "MEM-03: the services of the lanes"
+  fi
+  if jq -rs -e 'all(.[] | select(.kind == "Deployment");
+      any(.spec.template.spec.containers[0].readinessProbe.httpGet; .path == "/healthz" and .port == "http")
+      and any(.spec.template.spec.containers[0].livenessProbe.httpGet; .path == "/healthz")
+      and any(.spec.template.spec.containers[0].volumeMounts[]; .mountPath == "/models")
+      and any(.spec.template.spec.volumes[]; has("persistentVolumeClaim")))' <<<"$asr" >/dev/null &&
+    jq -rs -e '[.[] | select(.kind == "PersistentVolumeClaim")] | length == 2' <<<"$asr" >/dev/null; then
+    pass "MEM-03: probes on /healthz, the weights in a volume of the lane at /models"
+  else
+    fail "MEM-03: probes or the volume of weights"
+  fi
+  if jq -rs -e 'all(.[] | select(.kind == "Deployment");
+      .spec.template.metadata.annotations["prometheus.io/scrape"] == "true"
+      and .spec.template.metadata.annotations["prometheus.io/port"] == "8080"
+      and ([.spec.template.spec.containers[0].env[] | select(.name == "ASR_LANE") | .value][0]
+        == .metadata.labels["app.kubernetes.io/component"]))' <<<"$asr" >/dev/null; then
+    pass "MEM-03: every lane is scraped and names its lane in ASR_LANE"
+  else
+    fail "MEM-03: the scrape annotations or ASR_LANE of a lane"
+  fi
+  if [[ $(jq -rs '[.[] | select(.kind == "PriorityClass") | "\(.metadata.name)=\(.value)"] | sort | join(" ")' <<<"$asr") == "nabu-asr-batch=-10 nabu-asr-live=100000" ]]; then
+    pass "MEM-03: PriorityClass nabu-asr-live and a negative nabu-asr-batch"
+  else
+    fail "MEM-03: the PriorityClasses of the lanes"
+  fi
+  if jq -rs -e '([.[] | select(.kind == "NetworkPolicy")]) as $np
+      | ($np | length) == 1
+        and ($np[0].spec.ingress | length == 1)
+        and ([$np[0].spec.ingress[0].from[] | .namespaceSelector.matchLabels["kubernetes.io/metadata.name"]] | unique == ["nabu"])
+        and ([$np[0].spec.ingress[0].from[] | .podSelector.matchLabels["app.kubernetes.io/component"]] | sort == ["api", "worker"])
+        and $np[0].spec.ingress[0].ports == [{"port": 8080}]' <<<"$asr" >/dev/null; then
+    pass "MEM-03: only api and worker of the namespace nabu reach the recogniser"
+  else
+    fail "MEM-03: the network policy of the recogniser"
+  fi
+  local envs
+  envs=$(jq -r 'select(.kind == "Deployment" and .metadata.name == "worker") | .spec.template.spec.containers[0].env[]
+    | select(.name | IN("ASR_URL", "ASR_BATCH_URL", "WHISPER_URL", "MEETING_CONCURRENCY", "SPACE_QUOTA")) | "\(.name)=\(.value)"' <<<"$core" |
+    sort | tr '\n' ' ')
+  if [[ $envs == "ASR_BATCH_URL=http://nabu-asr-batch.nabu.svc:8080 ASR_URL=http://nabu-asr-live.nabu.svc:8080 MEETING_CONCURRENCY=1 SPACE_QUOTA=20GB WHISPER_URL=http://nabu-asr-live.nabu.svc:8080 " ]]; then
+    pass "MEM-03: core calls the lanes ASR_URL and ASR_BATCH_URL, WHISPER_URL stays an alias; the quota is 20GB"
+  else
+    fail "MEM-03: the environment of core '$envs'"
+  fi
+  if ! jq -e 'select(.kind == "Deployment" and .metadata.name == "whisper")' <<<"$core" >/dev/null &&
+    ! jq -e 'select(.kind == "Service" and .metadata.name == "whisper")' <<<"$core" >/dev/null; then
+    pass "MEM-03: the chart of core deploys no recogniser of its own"
+  else
+    fail "MEM-03: the chart of core still deploys the old whisper pod"
   fi
 }
 

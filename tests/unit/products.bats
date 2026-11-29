@@ -389,7 +389,7 @@ hammurapi_github() {
   run deploy_products
   [ "$status" -eq 0 ]
   [ "$(grep -o 'deploy [a-z-]* v[0-9.]*' "$CALLS" | tr '\n' ' ')" = \
-    "deploy nabu-core $NABU_CORE_VERSION deploy nabu-web $NABU_WEB_VERSION deploy hammurapi-core $HAMMURAPI_CORE_VERSION deploy hammurapi-web $HAMMURAPI_WEB_VERSION " ]
+    "deploy nabu-asr $NABU_ASR_VERSION deploy nabu-core $NABU_CORE_VERSION deploy nabu-web $NABU_WEB_VERSION deploy hammurapi-core $HAMMURAPI_CORE_VERSION deploy hammurapi-web $HAMMURAPI_WEB_VERSION " ]
 }
 
 @test "R11: switching to an external Nabu needs its secret: the generated one of the internal Nabu does not count" {

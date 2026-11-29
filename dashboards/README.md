@@ -12,6 +12,7 @@ Dashboard JSON is kept here and loaded into Grafana as ConfigMaps (the chart `ch
 | `s3.json` | SeaweedFS | chart `seaweedfs`, `dashboards/seaweedfs-grafana-dashboard.json` | 4.48.0 | 2026-09-29 |
 | `nabu-agents.json` | Nabu agents | our own: turns and time to the first answer, the queue for a pod, models (requests, errors, tokens, cost), MCP calls and sandbox operations, agent pods, service agents and jobs, memory, CPU, restarts and OOM of the namespaces `nabu` and `nabu-agents` | — | 2026-10-25 |
 | `nabu-sandboxes.json` | Nabu sandboxes | our own (FTR.NAB.CMN-0008 R20): starts and failures by profile, image loading on nodes, checks of custom images, signals of missing libraries. The alert `NabuSandboxCustomStartFailing` is in `values/grafana.yaml` | — | 2026-10-24 |
+| `nabu-asr.json` | Nabu ASR | our own (FTR.NAB.MEM-0003 R9): live and batch lanes, requests and errors, queue depth and wait, recognition and full request time, audio minutes, engine and model, CPU, memory, throttling and restarts of the pods | — | 2026-11-29 |
 
 The MCP server dashboard ships in the chart `mcp-servers` of the repository [mcps](https://github.com/GreenOnGrey/mcps) and appears when a server is enabled.
 

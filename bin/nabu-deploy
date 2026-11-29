@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# nabu-deploy <nabu-core|nabu-web> <tag> <chart_version> [--allow-key-rotation]
+# nabu-deploy <nabu-asr|nabu-core|nabu-web> <tag> <chart_version> [--allow-key-rotation]
 #
 # Rolls out Nabu on the Hammurapi stand (FTR.NAB.CMN-0001 R29, arch §11, tech §11):
 # the same minikube, namespaces nabu, nabu-sandboxes and nabu-agents (agent pods,
 # FTR.NAB.CMN-0004), shared storages of the stand with a
-# separate database, bucket and topic prefix. Run by the reusable
+# separate database, bucket and topic prefix. The recogniser nabu-asr (FTR.NAB.MEM-0003)
+# goes first: nabu-core calls its lanes live and batch. Run by the reusable
 # workflow deploy-component.yml of the repository nabu over SSH on the machine, like
 # hammurapi-deploy: both scripts are in /opt/installer/current/bin and take
 # stand functions (kc, hm, logging, configuration) from lib/ of the same release.
@@ -38,7 +39,7 @@ COMPONENT="" TAG="" CHART_VERSION="" ALLOW_KEY_ROTATION=0
 FIRST_INSTALL=false BASE_DOMAIN="" REVISION="" DIAG="" PAYLOAD="" HELM_REG="" FAIL_MSG=""
 
 usage() {
-  echo "usage: nabu-deploy <nabu-core|nabu-web> <vX.Y.Z> <chart version> [--allow-key-rotation]" >&2
+  echo "usage: nabu-deploy <nabu-asr|nabu-core|nabu-web> <vX.Y.Z> <chart version> [--allow-key-rotation]" >&2
   exit "$E_USAGE"
 }
 
@@ -71,7 +72,7 @@ parse_args() {
     esac
     shift
   done
-  case $COMPONENT in nabu-core | nabu-web) ;; *) usage ;; esac
+  case $COMPONENT in nabu-asr | nabu-core | nabu-web) ;; *) usage ;; esac
   [[ $TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "$E_USAGE" "tag '$TAG' is not in the format vX.Y.Z"
   [[ $CHART_VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "$E_USAGE" "chart version '$CHART_VERSION' is not in the format X.Y.Z"
 }
@@ -125,6 +126,10 @@ check_order() {
   fi
   if [[ $COMPONENT == nabu-web ]] && ! hm status nabu-web -n "$NS" >/dev/null 2>&1; then
     FIRST_INSTALL=true
+  fi
+  # FTR.NAB.MEM-0003: the recogniser goes first, so its own first run is not the first install of Nabu.
+  if [[ $COMPONENT == nabu-asr ]] && hm status nabu-asr -n "$NS" >/dev/null 2>&1; then
+    FIRST_INSTALL=false
   fi
 }
 
@@ -329,7 +334,7 @@ helm_login() {
 }
 
 diagnostics() {
-  local dir ts logs
+  local dir ts logs d
   ts=$(date -u +%Y%m%dT%H%M%SZ)
   dir=$(mktemp -d)
   kc -n "$NS" get events --sort-by=.lastTimestamp >"$dir/events.txt" 2>&1 || true
@@ -337,8 +342,9 @@ diagnostics() {
   kc -n "$NS" describe pods >"$dir/describe-pods.txt" 2>&1 || true
   hm history "$COMPONENT" -n "$NS" >"$dir/helm-history.txt" 2>&1 || true
   kc -n "$NS" logs job/nabu-migrate --tail=500 >"$dir/migrate.log" 2>&1 || true
-  local d
-  for d in api worker agent relay web; do
+  local deploys=(api worker agent relay web)
+  [[ $COMPONENT == nabu-asr ]] && deploys=("$COMPONENT-live" "$COMPONENT-batch")
+  for d in "${deploys[@]}"; do
     kc -n "$NS" logs "deploy/$d" --all-containers --tail=300 >"$dir/$d.log" 2>&1 || true
   done
   logs=${DEPLOY_LOGS:-/opt/installer/logs}
@@ -354,18 +360,31 @@ helm_deploy() {
   local image args egress
   image=$(payload .image)
   args=(upgrade --install "$COMPONENT" "$CHART_REPO/$COMPONENT" --version "$CHART_VERSION"
-    -n "$NS" --set-string "image.tag=$TAG" --set-string "publicBaseDomain=$BASE_DOMAIN"
-    --set-string "hosts.web=$WEB_HOST" --set-string "hosts.api=$API_HOST"
-    --set-string "agents.namespace=$AGENTS_NS"
+    -n "$NS" --set-string "image.tag=$TAG"
     --atomic --wait --timeout "${HELM_TIMEOUT:-10m}")
+  if [[ $COMPONENT != nabu-asr ]]; then
+    args+=(--set-string "publicBaseDomain=$BASE_DOMAIN"
+      --set-string "hosts.web=$WEB_HOST" --set-string "hosts.api=$API_HOST"
+      --set-string "agents.namespace=$AGENTS_NS")
+  fi
   [[ -n $image ]] && args+=(--set-string "image.repository=$image")
+  if [[ $COMPONENT == nabu-asr ]]; then
+    # FTR.NAB.MEM-0003: one image, two lanes. The engine and the model of a lane are the stand's options;
+    # NABU_ASR_BATCH_REPLICAS sets the replicas of the batch lane here and MEETING_CONCURRENCY of core below.
+    args+=(--set-string "live.engine=${NABU_ASR_ENGINE:-whisper}" --set-string "live.model=${NABU_ASR_MODEL:-small}"
+      --set-string "batch.engine=${NABU_ASR_BATCH_ENGINE:-whisper}" --set-string "batch.model=${NABU_ASR_BATCH_MODEL:-large-v3-turbo}"
+      --set "batch.replicas=${NABU_ASR_BATCH_REPLICAS:-1}"
+      # Only the api and the worker of this namespace reach the recogniser (network policy).
+      --set-string "nabuNamespace=$NS")
+  fi
   if [[ $COMPONENT == nabu-core ]]; then
     local pi
     pi=$(payload .config.PI_VERSION)
     [[ -n $pi ]] && args+=(--set-string "piVersion=$pi")
-    # FTR.NAB.CHAT-0001 R19: speech recognition by the stand's option
-    args+=(--set "whisper.enabled=${NABU_WHISPER:-false}" --set-string "whisper.model=${NABU_WHISPER_MODEL:-small}")
-    [[ -n ${WHISPER_ASR_IMAGE:-} ]] && args+=(--set-string "whisper.image=$WHISPER_ASR_IMAGE")
+    # FTR.NAB.MEM-0003: the recogniser of the release nabu-asr and the personal space of one user.
+    args+=(--set "asr.enabled=${NABU_ASR:-true}"
+      --set "asr.batchReplicas=${NABU_ASR_BATCH_REPLICAS:-1}"
+      --set-string "sandboxes.spaceQuota=${NABU_SPACE_QUOTA:-20GB}")
     # FTR.NAB.CMN-0008 R21: custom sandbox images by the stand's option
     args+=(--set "sandboxes.customImages.enabled=${NABU_SANDBOX_CUSTOM_IMAGES:-false}")
     [[ -n ${NABU_SANDBOX_IMAGE_PREFIXES:-} ]] &&
@@ -396,7 +415,10 @@ wait_ready() {
   step ready
   local d deploys=(web)
   [[ $COMPONENT == nabu-core ]] && deploys=(api worker agent relay)
+  [[ $COMPONENT == nabu-asr ]] && deploys=("$COMPONENT-live" "$COMPONENT-batch")
   for d in "${deploys[@]}"; do
+    # A lane of nabu-asr may be disabled in the chart; the others always exist.
+    kc -n "$NS" get "deploy/$d" >/dev/null 2>&1 || continue
     if ! kc -n "$NS" rollout status "deploy/$d" --timeout=5m >/dev/null 2>&1; then
       diagnostics
       fail "$E_READY" "$d is not ready; diagnostics: $DIAG"
