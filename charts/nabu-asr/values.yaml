@@ -25,11 +25,29 @@ live:
   model: small
   replicas: 1
   priorityClassName: nabu-asr-live
+  # Live dictation of the site (FTR.NAB.CHAT-0007 A2, A3): a second model of the lane, because Whisper has
+  # no streaming mode. It is loaded beside the model of the file; voice messages of messengers and meetings
+  # keep their paths. Off by default: the site records the voice as a file, exactly as before the feature.
+  stream:
+    enabled: false
+    # whisper has no streaming mode, so it dictates by windows; gigaam v4 streams natively.
+    engine: gigaam
+    model: v4_rnnt
+    # The look-ahead of a dictation, one of the windows the model knows; 640 ms is the compromise of the
+    # accuracy and the delay (A3).
+    contextMs: 640
+    # Dictations one replica serves at once; a further one is refused, and the site records a file (A6).
+    sessions: 2
+    # The second model takes about 2 GiB: the memory of the lane grows only when dictation is on (A10).
+    resources:
+      requests: { memory: 3Gi }
+      limits: { memory: 4Gi }
   # Voice answers in seconds; the model is small enough to keep the pod light next to the pods of agents.
   # The request reserves a slice of the stand, the limit is what one recognition takes: a 2 CPU request
   # does not fit a 4 CPU stand and preempts the site, so live may burst to 2 but reserves little.
-  # The memory request follows the measured peak of the model and one recognition (1.4 GiB over a week):
-  # an honest request is what keeps the pod from being the first to go under pressure.
+  # The request holds the measured peak of the model of the file and one recognition (1.4 GiB over a week);
+  # with dictation on, `stream.resources` raises the memory for the second model (FTR.NAB.CHAT-0007 A10).
+  # The CPU reserve stays small: the priority of the lane does not change.
   resources:
     requests: { cpu: 250m, memory: 1536Mi }
     limits: { cpu: "4", memory: 2Gi }
