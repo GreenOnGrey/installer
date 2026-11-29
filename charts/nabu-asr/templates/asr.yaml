@@ -107,12 +107,12 @@ spec:
 apiVersion: v1
 kind: Service
 metadata:
-  name: {{ include "nabu-asr.name" (dict "root" $root "lane" $lane) }}
+  name: {{ include "nabu-asr.service" (dict "root" $root "lane" $lane) }}
   labels: {{- include "nabu-asr.labels" $root | nindent 4 }}
     app.kubernetes.io/component: {{ $lane }}
 spec:
   selector: {{- include "nabu-asr.selector" (dict "root" $root "lane" $lane) | nindent 4 }}
-  ports: [{ name: http, port: 8080, targetPort: http }]
+  ports: [{ name: http, port: 9000, targetPort: http }]
 {{- end }}
 {{- end }}
 {{- if or .Values.live.enabled .Values.batch.enabled }}
@@ -133,7 +133,7 @@ spec:
           podSelector: { matchLabels: { app.kubernetes.io/name: nabu, app.kubernetes.io/component: api } }
         - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: {{ .Values.nabuNamespace }} } }
           podSelector: { matchLabels: { app.kubernetes.io/name: nabu, app.kubernetes.io/component: worker } }
-      ports: [{ port: 8080 }]
+      ports: [{ port: 9000 }]
   egress:
     - to:
         - namespaceSelector: {}

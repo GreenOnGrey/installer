@@ -23,6 +23,11 @@ app.kubernetes.io/component: {{ .lane }}
 {{ printf "%s-%s" .root.Release.Name .lane }}
 {{- end }}
 
+{{/* The service of a lane: the live lane keeps the address asr.<ns>.svc:9000; batch is asr-batch. */}}
+{{- define "nabu-asr.service" -}}
+{{- if eq .lane "live" -}}asr{{- else -}}asr-batch{{- end -}}
+{{- end }}
+
 {{/* The volume of weights: the claim of the lane, or an existing one. */}}
 {{- define "nabu-asr.cache" -}}
 {{- if .settings.cache.existingClaim -}}

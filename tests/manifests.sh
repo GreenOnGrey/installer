@@ -321,9 +321,9 @@ nabu_asr_chart() {
   else
     fail "MEM-03: Deployments '$nodes'"
   fi
-  if jq -e 'select(.kind == "Service") | .spec.ports[0].port == 8080' <<<"$asr" >/dev/null &&
-    [[ $(jq -rs '[.[] | select(.kind == "Service") | .metadata.name] | sort | join(" ")' <<<"$asr") == "nabu-asr-batch nabu-asr-live" ]]; then
-    pass "MEM-03: services nabu-asr-live and nabu-asr-batch on 8080"
+  if jq -e 'select(.kind == "Service") | .spec.ports[0].port == 9000' <<<"$asr" >/dev/null &&
+    [[ $(jq -rs '[.[] | select(.kind == "Service") | .metadata.name] | sort | join(" ")' <<<"$asr") == "asr asr-batch" ]]; then
+    pass "MEM-03: services asr and asr-batch on 9000"
   else
     fail "MEM-03: the services of the lanes"
   fi
@@ -356,7 +356,7 @@ nabu_asr_chart() {
         and ($np[0].spec.ingress | length == 1)
         and ([$np[0].spec.ingress[0].from[] | .namespaceSelector.matchLabels["kubernetes.io/metadata.name"]] | unique == ["nabu"])
         and ([$np[0].spec.ingress[0].from[] | .podSelector.matchLabels["app.kubernetes.io/component"]] | sort == ["api", "worker"])
-        and $np[0].spec.ingress[0].ports == [{"port": 8080}]' <<<"$asr" >/dev/null; then
+        and $np[0].spec.ingress[0].ports == [{"port": 9000}]' <<<"$asr" >/dev/null; then
     pass "MEM-03: only api and worker of the namespace nabu reach the recogniser"
   else
     fail "MEM-03: the network policy of the recogniser"
@@ -365,7 +365,7 @@ nabu_asr_chart() {
   envs=$(jq -r 'select(.kind == "Deployment" and .metadata.name == "worker") | .spec.template.spec.containers[0].env[]
     | select(.name | IN("ASR_URL", "ASR_BATCH_URL", "WHISPER_URL", "MEETING_CONCURRENCY", "SPACE_QUOTA")) | "\(.name)=\(.value)"' <<<"$core" |
     sort | tr '\n' ' ')
-  if [[ $envs == "ASR_BATCH_URL=http://nabu-asr-batch.nabu.svc:8080 ASR_URL=http://nabu-asr-live.nabu.svc:8080 MEETING_CONCURRENCY=1 SPACE_QUOTA=20GB WHISPER_URL=http://nabu-asr-live.nabu.svc:8080 " ]]; then
+  if [[ $envs == "ASR_BATCH_URL=http://asr-batch.nabu.svc:9000 ASR_URL=http://asr.nabu.svc:9000 MEETING_CONCURRENCY=1 SPACE_QUOTA=20GB WHISPER_URL=http://asr.nabu.svc:9000 " ]]; then
     pass "MEM-03: core calls the lanes ASR_URL and ASR_BATCH_URL, WHISPER_URL stays an alias; the quota is 20GB"
   else
     fail "MEM-03: the environment of core '$envs'"
