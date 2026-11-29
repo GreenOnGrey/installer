@@ -28,8 +28,10 @@ live:
   # Voice answers in seconds; the model is small enough to keep the pod light next to the pods of agents.
   # The request reserves a slice of the stand, the limit is what one recognition takes: a 2 CPU request
   # does not fit a 4 CPU stand and preempts the site, so live may burst to 2 but reserves little.
+  # The memory request follows the measured peak of the model and one recognition (1.4 GiB over a week):
+  # an honest request is what keeps the pod from being the first to go under pressure.
   resources:
-    requests: { cpu: 250m, memory: 1Gi }
+    requests: { cpu: 250m, memory: 1536Mi }
     limits: { cpu: "4", memory: 2Gi }
   cache: { existingClaim: "", storage: 5Gi, storageClassName: "" }
 
@@ -40,10 +42,11 @@ batch:
   model: large-v3-turbo
   replicas: 1
   priorityClassName: nabu-asr-batch
-  # One meeting at a time per replica: a low request leaves room for the rest of the stand, the limit is
-  # what the recognition of two hours of audio takes.
+  # One meeting at a time per replica: a low CPU request leaves room for the rest of the stand, the limit is
+  # what the recognition of two hours of audio takes. The memory request is the measured peak of a meeting
+  # (2.3 GiB) with headroom: a request far below the peak makes the pod the first to be evicted.
   resources:
-    requests: { cpu: 100m, memory: 1Gi }
+    requests: { cpu: 100m, memory: 2560Mi }
     limits: { cpu: "2", memory: 4Gi }
   cache: { existingClaim: "", storage: 10Gi, storageClassName: "" }
 
