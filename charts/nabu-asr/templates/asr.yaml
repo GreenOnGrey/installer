@@ -148,7 +148,16 @@ spec:
           podSelector: { matchLabels: { app.kubernetes.io/name: nabu, app.kubernetes.io/component: api } }
         - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: {{ .Values.nabuNamespace }} } }
           podSelector: { matchLabels: { app.kubernetes.io/name: nabu, app.kubernetes.io/component: worker } }
-      ports: [{ port: 9000 }]
+      # The container port, not the port of the Service: `asr` and `asr-batch` map 9000 to http (8080),
+      # and a policy on 9000 drops every request of the api and the worker on the port the app listens on.
+      ports: [{ port: 8080 }]
+    {{- with .Values.metricsNamespace }}
+    # FTR.NAB.MEM-0003 R9: the vmagent of the stand reads /metrics of the lane; without this rule the
+    # targets are discovered and time out, and the dashboard shows no data.
+    - from:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: {{ . }} } }
+      ports: [{ port: 8080 }]
+    {{- end }}
   egress:
     - to:
         - namespaceSelector: {}
