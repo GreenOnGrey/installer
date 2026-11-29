@@ -443,7 +443,7 @@ validate_config() {
   local model
   for model in "${NABU_ASR_MODEL:-small}" "${NABU_ASR_BATCH_MODEL:-large-v3-turbo}"; do
     [[ $model =~ ^[A-Za-z0-9._-]+$ ]] ||
-      die "$E_USAGE" "NABU_ASR_MODEL and NABU_ASR_BATCH_MODEL: a model name such as small, large-v3-turbo, v4_rnnt or v4_ctc, not '$model'"
+      die "$E_USAGE" "NABU_ASR_MODEL and NABU_ASR_BATCH_MODEL: a model name such as small, distil-large-v3 or v4_rnnt, not '$model'"
   done
   [[ ${NABU_ASR_BATCH_REPLICAS:-1} =~ ^[1-9][0-9]*$ ]] ||
     die "$E_USAGE" "NABU_ASR_BATCH_REPLICAS: a number of replicas from 1, not '$NABU_ASR_BATCH_REPLICAS'"
