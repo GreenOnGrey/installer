@@ -12,7 +12,9 @@ nabuNamespace: nabu
 # its capacity; the batch lane gives way to the pods of agents and is preempted first: a negative value
 # preempts nothing, and anything above it preempts it.
 priorityClasses:
-  live: { create: true, name: nabu-asr-live, value: 100000 }
+  # The live lane outranks the batch lane and nothing else: on a single-node stand a priority above
+  # the pods of the site preempts the site itself instead of the batch lane (FTR.NAB.MEM-0003 arch §4).
+  live: { create: true, name: nabu-asr-live, value: 0 }
   batch: { create: true, name: nabu-asr-batch, value: -10 }
 
 # A lane: enabled, engine (whisper or gigaam), model, replicas, resources, priorityClassName (empty
@@ -24,8 +26,10 @@ live:
   replicas: 1
   priorityClassName: nabu-asr-live
   # Voice answers in seconds; the model is small enough to keep the pod light next to the pods of agents.
+  # The request reserves a slice of the stand, the limit is what one recognition takes: a 2 CPU request
+  # does not fit a 4 CPU stand and preempts the site, so live may burst to 2 but reserves little.
   resources:
-    requests: { cpu: "2", memory: 1Gi }
+    requests: { cpu: 250m, memory: 1Gi }
     limits: { cpu: "4", memory: 2Gi }
   cache: { existingClaim: "", storage: 5Gi, storageClassName: "" }
 

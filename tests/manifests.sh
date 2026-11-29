@@ -346,10 +346,18 @@ nabu_asr_chart() {
   else
     fail "MEM-03: the scrape annotations or ASR_LANE of a lane"
   fi
-  if [[ $(jq -rs '[.[] | select(.kind == "PriorityClass") | "\(.metadata.name)=\(.value)"] | sort | join(" ")' <<<"$asr") == "nabu-asr-batch=-10 nabu-asr-live=100000" ]]; then
-    pass "MEM-03: PriorityClass nabu-asr-live and a negative nabu-asr-batch"
+  if [[ $(jq -rs '[.[] | select(.kind == "PriorityClass") | "\(.metadata.name)=\(.value)"] | sort | join(" ")' <<<"$asr") == "nabu-asr-batch=-10 nabu-asr-live=0" ]]; then
+    pass "MEM-03: PriorityClass nabu-asr-live above the batch lane; a negative nabu-asr-batch"
   else
     fail "MEM-03: the PriorityClasses of the lanes"
+  fi
+  local requests
+  requests=$(jq -r 'select(.kind == "Deployment") | "\(.metadata.name)=\(.spec.template.spec.containers[0].resources.requests.cpu)"' <<<"$asr" |
+    sort | tr '\n' ' ')
+  if [[ $requests == "nabu-asr-batch=100m nabu-asr-live=250m " ]]; then
+    pass "MEM-03: the live lane reserves 250m and the batch lane 100m, so neither preempts the site"
+  else
+    fail "MEM-03: the CPU requests of the lanes '$requests'"
   fi
   if jq -rs -e '([.[] | select(.kind == "NetworkPolicy")]) as $np
       | ($np | length) == 1

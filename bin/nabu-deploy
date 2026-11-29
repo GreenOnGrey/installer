@@ -357,11 +357,15 @@ diagnostics() {
 helm_deploy() {
   step helm
   helm_login
-  local image args egress
+  local image args egress timeout
   image=$(payload .image)
+  # The first start of the recogniser downloads the weights into the volume of the lane before /healthz
+  # answers (FTR.NAB.MEM-0003 tech §2): Helm waits longer than for a service that starts at once.
+  timeout=${HELM_TIMEOUT:-10m}
+  [[ $COMPONENT == nabu-asr && -z ${HELM_TIMEOUT:-} ]] && timeout=45m
   args=(upgrade --install "$COMPONENT" "$CHART_REPO/$COMPONENT" --version "$CHART_VERSION"
     -n "$NS" --set-string "image.tag=$TAG"
-    --atomic --wait --timeout "${HELM_TIMEOUT:-10m}")
+    --atomic --wait --timeout "$timeout")
   if [[ $COMPONENT != nabu-asr ]]; then
     args+=(--set-string "publicBaseDomain=$BASE_DOMAIN"
       --set-string "hosts.web=$WEB_HOST" --set-string "hosts.api=$API_HOST"
