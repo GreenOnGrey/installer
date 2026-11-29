@@ -7,6 +7,9 @@ imagePullSecrets: [{ name: ghcr-pull }]
 
 # The namespace of nabu-core: only its api and worker reach the recogniser (network policy).
 nabuNamespace: nabu
+# The namespace of the monitoring agent of the stand: its pods read /metrics of every lane on 8080
+# (FTR.NAB.MEM-0003 R9). Empty — no scrape through the policy; the dashboard of the lane has no data then.
+metricsNamespace: observability
 
 # The PriorityClasses of the lanes, created by the chart unless disabled (arch §4). The live lane keeps
 # its capacity; the batch lane gives way to the pods of agents and is preempted first: a negative value
