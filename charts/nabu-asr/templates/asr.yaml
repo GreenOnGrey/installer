@@ -87,9 +87,10 @@ spec:
             failureThreshold: 3
           startupProbe:
             # The first start downloads the weights; /healthz answers only when the model is loaded.
+            # 60 minutes: a slow link to the weights of the batch lane must not restart the download.
             httpGet: { path: /healthz, port: http }
             periodSeconds: 10
-            failureThreshold: 180
+            failureThreshold: 360
           resources: {{- toYaml $settings.resources | nindent 12 }}
           securityContext:
             runAsNonRoot: true
