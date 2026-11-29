@@ -359,13 +359,20 @@ nabu_asr_chart() {
   else
     fail "MEM-03: the CPU requests of the lanes '$requests'"
   fi
+  # FTR.NAB.MEM-0003 A14, A15: the policy names the container port (http, 8080), not the port of the
+  # Service; the second rule opens the same port to the monitoring namespace for the scrape of /metrics.
   if jq -rs -e '([.[] | select(.kind == "NetworkPolicy")]) as $np
+      | ([.[] | select(.kind == "Deployment") | .spec.template.spec.containers[0].ports[]
+          | select(.name == "http") | .containerPort] | unique) as $http
       | ($np | length) == 1
-        and ($np[0].spec.ingress | length == 1)
+        and ($http == [8080])
+        and ($np[0].spec.ingress | length == 2)
         and ([$np[0].spec.ingress[0].from[] | .namespaceSelector.matchLabels["kubernetes.io/metadata.name"]] | unique == ["nabu"])
         and ([$np[0].spec.ingress[0].from[] | .podSelector.matchLabels["app.kubernetes.io/component"]] | sort == ["api", "worker"])
-        and $np[0].spec.ingress[0].ports == [{"port": 9000}]' <<<"$asr" >/dev/null; then
-    pass "MEM-03: only api and worker of the namespace nabu reach the recogniser"
+        and $np[0].spec.ingress[0].ports == [{"port": 8080}]
+        and ([$np[0].spec.ingress[1].from[] | .namespaceSelector.matchLabels["kubernetes.io/metadata.name"]] == ["observability"])
+        and $np[0].spec.ingress[1].ports == [{"port": 8080}]' <<<"$asr" >/dev/null; then
+    pass "MEM-03: only api and worker of the namespace nabu reach the recogniser on its container port, and the monitoring scrapes it"
   else
     fail "MEM-03: the network policy of the recogniser"
   fi
