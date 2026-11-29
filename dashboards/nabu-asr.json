@@ -484,7 +484,7 @@
      },
      "expr": "histogram_quantile(0.95, sum(rate(nabu_speech_queue_seconds_bucket[5m])) by (le, lane))",
      "legendFormat": "{{lane}} p95",
-     "refId": "A"
+     "refId": "B"
     }
    ],
    "options": {
@@ -545,7 +545,7 @@
      },
      "expr": "histogram_quantile(0.95, sum(rate(nabu_speech_processing_seconds_bucket[5m])) by (le, lane))",
      "legendFormat": "{{lane}} p95",
-     "refId": "A"
+     "refId": "B"
     }
    ],
    "options": {
@@ -658,7 +658,7 @@
      },
      "expr": "histogram_quantile(0.95, sum(rate(nabu_speech_request_seconds_bucket[5m])) by (le, lane))",
      "legendFormat": "{{lane}} p95",
-     "refId": "A"
+     "refId": "B"
     }
    ],
    "options": {
