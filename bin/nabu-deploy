@@ -384,6 +384,10 @@ helm_deploy() {
       --set-string "live.stream.model=${NABU_ASR_STREAM_MODEL:-v4_rnnt}"
       --set "live.stream.contextMs=${NABU_ASR_STREAM_CONTEXT_MS:-640}"
       --set "live.stream.sessions=${NABU_ASR_STREAM_SESSIONS:-2}"
+      # FTR.NAB.MEM-0003 tech §2: a recording is a job of the batch lane, and the state and the audio of a job
+      # live in the bucket of the stand. An external S3 is reached over 443, so no namespace of the stand.
+      --set "jobs.enabled=${NABU_ASR_JOBS:-true}"
+      --set-string "jobs.storageNamespace=$([[ ${S3_MODE:-internal} == internal ]] && echo "$NS_STORAGES")"
       # Only the api and the worker of this namespace reach the recogniser (network policy).
       --set-string "nabuNamespace=$NS")
   fi

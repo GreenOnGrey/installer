@@ -71,6 +71,25 @@ batch:
     limits: { cpu: "2", memory: 4Gi }
   cache: { existingClaim: "", storage: 10Gi, storageClassName: "" }
 
+# The jobs of the batch lane (FTR.NAB.MEM-0003 tech §2): a recording is submitted and then polled, and its
+# state and audio live in the bucket of the stand, not in the pod — a job survives the pod that took it.
+jobs:
+  enabled: true
+  # The secret of the bucket of the stand, the same one nabu-core uses: endpoint_host, use_ssl, bucket,
+  # access_key and secret_key.
+  existingSecret: nabu-s3-conn
+  # `<prefix>/jobs/<id>/` holds a job and `<prefix>/keys/` the idempotency of a submission.
+  prefix: asr
+  # ASR_JOBS_MAX and ASR_JOBS_MAX_BYTES: the queue of the lane, one job at a time behind the model.
+  max: 16
+  maxBytes: 5Gi
+  # ASR_JOBS_TTL: how long a finished job keeps its result for a client that comes late.
+  ttl: 24h
+  # The built-in storage of the stand: the namespace of its pods and their container port, for the egress
+  # rule of the policy. Empty namespace — an external S3, which is reached over 443.
+  storageNamespace: storages
+  storagePort: 8333
+
 # ASR_TIMEOUT: the longest recognition of one request — a meeting of two hours takes as long (tech §2).
 timeout: 2h
 # ASR_MODEL_REVISION: the pinned revision of the weights; empty — the default revision of the engine.

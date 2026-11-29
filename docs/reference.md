@@ -163,7 +163,8 @@ Built-in or external, each on its own ([resources.md](resources.md)).
 | `NABU_ASR_MODEL` | `small` | The model of the live lane: a Whisper size (`tiny`…`large-v3-turbo`, `.en` and distil variants) or a GigaAM checkpoint (`v1_ctc`…`v4_rnnt`, `v3_e2e_*`); `GET /models` of the service lists them |
 | `NABU_ASR_BATCH_ENGINE` | `whisper` | The engine of the batch lane: `whisper` or `gigaam` |
 | `NABU_ASR_BATCH_MODEL` | `large-v3-turbo` | The model of the batch lane |
-| `NABU_ASR_BATCH_REPLICAS` | `1` | Replicas of the batch lane: one meeting is recognised at a time per replica (`MEETING_CONCURRENCY`) |
+| `NABU_ASR_BATCH_REPLICAS` | `1` | Replicas of the batch lane: one meeting is recognised at a time per replica (`MEETING_CONCURRENCY`); keep `1`, the jobs of the lane live in the bucket |
+| `NABU_ASR_JOBS` | `true` | A meeting is a job of the batch lane (FTR.NAB.MEM-0003): the worker submits the audio, then polls the job; the state lives in the bucket of the stand |
 | `NABU_ASR_STREAM` | `false` | Live dictation of the site (FTR.NAB.CHAT-0007): a second model of the live lane; `false` — the site records the voice as a file, as before |
 | `NABU_ASR_STREAM_ENGINE` | `gigaam` | The engine of the dictation: `whisper` has no streaming mode, `gigaam` has it |
 | `NABU_ASR_STREAM_MODEL` | `v4_rnnt` | The model of the dictation; the dual-head `v4_*` checkpoints stream |

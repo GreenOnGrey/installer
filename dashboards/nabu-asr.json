@@ -675,13 +675,129 @@
   },
   {
    "type": "row",
-   "title": "Resources",
+   "title": "Jobs of the batch lane",
    "collapsed": false,
    "gridPos": {
     "h": 1,
     "w": 24,
     "x": 0,
     "y": 34
+   },
+   "panels": []
+  },
+  {
+   "type": "timeseries",
+   "title": "Jobs by state",
+   "description": "FTR.NAB.MEM-0003 R10: a meeting is a job of the batch lane, submitted and then polled.",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "victoriametrics"
+   },
+   "gridPos": {
+    "h": 8,
+    "w": 12,
+    "x": 0,
+    "y": 35
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "custom": {
+      "drawStyle": "line",
+      "lineWidth": 2,
+      "fillOpacity": 10,
+      "showPoints": "never",
+      "stacking": {
+       "mode": "normal"
+      }
+     }
+    },
+    "overrides": []
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "victoriametrics"
+     },
+     "expr": "sum by (state)(nabu_speech_jobs{lane=\"batch\"})",
+     "legendFormat": "{{state}}",
+     "refId": "A"
+    }
+   ],
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom",
+     "showLegend": true
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   }
+  },
+  {
+   "type": "timeseries",
+   "title": "Meetings finished",
+   "description": "FTR.NAB.MEM-0003 R10: a meeting is a job of the batch lane, submitted and then polled.",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "victoriametrics"
+   },
+   "gridPos": {
+    "h": 8,
+    "w": 12,
+    "x": 12,
+    "y": 35
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "reqps",
+     "custom": {
+      "drawStyle": "line",
+      "lineWidth": 2,
+      "fillOpacity": 10,
+      "showPoints": "never",
+      "stacking": {
+       "mode": "none"
+      }
+     }
+    },
+    "overrides": []
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "victoriametrics"
+     },
+     "expr": "sum by (result)(rate(nabu_speech_jobs_done_total{lane=\"batch\"}[5m]))",
+     "legendFormat": "{{result}}",
+     "refId": "A"
+    }
+   ],
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom",
+     "showLegend": true
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   }
+  },
+  {
+   "type": "row",
+   "title": "Resources",
+   "collapsed": false,
+   "gridPos": {
+    "h": 1,
+    "w": 24,
+    "x": 0,
+    "y": 43
    },
    "panels": []
   },
@@ -697,7 +813,7 @@
     "h": 8,
     "w": 12,
     "x": 0,
-    "y": 35
+    "y": 44
    },
    "fieldConfig": {
     "defaults": {
@@ -749,7 +865,7 @@
     "h": 8,
     "w": 12,
     "x": 12,
-    "y": 35
+    "y": 44
    },
    "fieldConfig": {
     "defaults": {
@@ -801,7 +917,7 @@
     "h": 8,
     "w": 12,
     "x": 0,
-    "y": 43
+    "y": 52
    },
    "fieldConfig": {
     "defaults": {
@@ -853,7 +969,7 @@
     "h": 8,
     "w": 12,
     "x": 12,
-    "y": 43
+    "y": 52
    },
    "fieldConfig": {
     "defaults": {

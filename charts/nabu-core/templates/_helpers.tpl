@@ -121,6 +121,8 @@ env:
   - { name: WHISPER_URL, value: {{ printf "http://asr.%s.svc:9000" $asrNs | quote }} }
   - { name: MEETING_CONCURRENCY, value: {{ .Values.asr.batchReplicas | quote }} }
   - { name: MEETING_ASR_TIMEOUT, value: {{ .Values.asr.timeout | quote }} }
+  # FTR.NAB.MEM-0003 tech §2: the worker submits the recording as a job of the lane, then polls it.
+  - { name: MEETING_ASR_POLL, value: {{ .Values.asr.poll | quote }} }
   {{- end }}
   - { name: POD_IP, valueFrom: { fieldRef: { fieldPath: status.podIP } } }
   - { name: DATABASE_URL, valueFrom: { secretKeyRef: { name: {{ .Values.existingSecrets.postgres }}, key: uri } } }
