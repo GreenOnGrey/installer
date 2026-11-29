@@ -378,6 +378,12 @@ helm_deploy() {
     args+=(--set-string "live.engine=${NABU_ASR_ENGINE:-whisper}" --set-string "live.model=${NABU_ASR_MODEL:-small}"
       --set-string "batch.engine=${NABU_ASR_BATCH_ENGINE:-whisper}" --set-string "batch.model=${NABU_ASR_BATCH_MODEL:-large-v3-turbo}"
       --set "batch.replicas=${NABU_ASR_BATCH_REPLICAS:-1}"
+      # FTR.NAB.CHAT-0007: the model of live dictation of the site, beside the model of the live lane.
+      --set "live.stream.enabled=${NABU_ASR_STREAM:-false}"
+      --set-string "live.stream.engine=${NABU_ASR_STREAM_ENGINE:-gigaam}"
+      --set-string "live.stream.model=${NABU_ASR_STREAM_MODEL:-v4_rnnt}"
+      --set "live.stream.contextMs=${NABU_ASR_STREAM_CONTEXT_MS:-640}"
+      --set "live.stream.sessions=${NABU_ASR_STREAM_SESSIONS:-2}"
       # Only the api and the worker of this namespace reach the recogniser (network policy).
       --set-string "nabuNamespace=$NS")
   fi

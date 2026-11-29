@@ -164,6 +164,11 @@ Built-in or external, each on its own ([resources.md](resources.md)).
 | `NABU_ASR_BATCH_ENGINE` | `whisper` | The engine of the batch lane: `whisper` or `gigaam` |
 | `NABU_ASR_BATCH_MODEL` | `large-v3-turbo` | The model of the batch lane |
 | `NABU_ASR_BATCH_REPLICAS` | `1` | Replicas of the batch lane: one meeting is recognised at a time per replica (`MEETING_CONCURRENCY`) |
+| `NABU_ASR_STREAM` | `false` | Live dictation of the site (FTR.NAB.CHAT-0007): a second model of the live lane; `false` — the site records the voice as a file, as before |
+| `NABU_ASR_STREAM_ENGINE` | `gigaam` | The engine of the dictation: `whisper` has no streaming mode, `gigaam` has it |
+| `NABU_ASR_STREAM_MODEL` | `v4_rnnt` | The model of the dictation; the dual-head `v4_*` checkpoints stream |
+| `NABU_ASR_STREAM_CONTEXT_MS` | `640` | The look-ahead of a dictation: `160`, `320` or `640` ms |
+| `NABU_ASR_STREAM_SESSIONS` | `2` | Dictations one replica serves at once; a further one is refused, and the site records a file |
 | `NABU_SPACE_QUOTA` | `20GB` | The personal space of one user of Nabu, from `1GB` to `100GB`: files, voice and the audio of meetings. `nabu-core` applies it to every user at its start |
 | `NABU_SANDBOX_CUSTOM_IMAGES` | `false` | Administrators may create sandbox profiles from custom images |
 | `NABU_SANDBOX_IMAGE_PREFIXES` | empty | Allowed prefixes of those images, comma-separated, each ending with `/` |

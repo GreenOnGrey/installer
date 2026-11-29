@@ -433,13 +433,23 @@ validate_config() {
     true | false) ;;
     *) die "$E_USAGE" "NABU_ASR must be true or false, not '$NABU_ASR'" ;;
   esac
+  case ${NABU_ASR_STREAM:-true} in
+    true | false) ;;
+    *) die "$E_USAGE" "NABU_ASR_STREAM must be true or false, not '$NABU_ASR_STREAM'" ;;
+  esac
   local engine
-  for engine in "${NABU_ASR_ENGINE:-whisper}" "${NABU_ASR_BATCH_ENGINE:-whisper}"; do
+  for engine in "${NABU_ASR_ENGINE:-whisper}" "${NABU_ASR_BATCH_ENGINE:-whisper}" "${NABU_ASR_STREAM_ENGINE:-gigaam}"; do
     case $engine in
       whisper | gigaam) ;;
-      *) die "$E_USAGE" "NABU_ASR_ENGINE and NABU_ASR_BATCH_ENGINE must be whisper or gigaam, not '$engine'" ;;
+      *) die "$E_USAGE" "NABU_ASR_ENGINE, NABU_ASR_BATCH_ENGINE and NABU_ASR_STREAM_ENGINE must be whisper or gigaam, not '$engine'" ;;
     esac
   done
+  case ${NABU_ASR_STREAM_CONTEXT_MS:-640} in
+    160 | 320 | 640) ;;
+    *) die "$E_USAGE" "NABU_ASR_STREAM_CONTEXT_MS must be 160, 320 or 640, not '$NABU_ASR_STREAM_CONTEXT_MS'" ;;
+  esac
+  [[ ${NABU_ASR_STREAM_SESSIONS:-2} =~ ^[1-9][0-9]*$ ]] ||
+    die "$E_USAGE" "NABU_ASR_STREAM_SESSIONS: a number of dictations from 1, not '$NABU_ASR_STREAM_SESSIONS'"
   local model
   for model in "${NABU_ASR_MODEL:-small}" "${NABU_ASR_BATCH_MODEL:-large-v3-turbo}"; do
     [[ $model =~ ^[A-Za-z0-9._-]+$ ]] ||

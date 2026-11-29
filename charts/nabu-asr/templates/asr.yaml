@@ -74,6 +74,15 @@ spec:
             - { name: ASR_MODEL, value: {{ $settings.model | quote }} }
             - { name: ASR_MODEL_PATH, value: /models }
             - { name: ASR_TIMEOUT, value: {{ $root.Values.timeout | quote }} }
+            {{- with $settings.stream }}
+            {{- if .enabled }}
+            # FTR.NAB.CHAT-0007 A2: the model of live dictation of the site, loaded beside the model of the lane.
+            - { name: ASR_STREAM_ENGINE, value: {{ .engine | quote }} }
+            - { name: ASR_STREAM_MODEL, value: {{ .model | quote }} }
+            - { name: ASR_STREAM_CONTEXT_MS, value: {{ .contextMs | quote }} }
+            - { name: ASR_STREAM_SESSIONS, value: {{ .sessions | quote }} }
+            {{- end }}
+            {{- end }}
             {{- with $root.Values.modelRevision }}
             - { name: ASR_MODEL_REVISION, value: {{ . | quote }} }
             {{- end }}
@@ -91,7 +100,12 @@ spec:
             httpGet: { path: /healthz, port: http }
             periodSeconds: 10
             failureThreshold: 360
-          resources: {{- toYaml $settings.resources | nindent 12 }}
+          {{- $memory := $settings.resources }}
+          {{- if and $settings.stream $settings.stream.enabled }}
+          {{- $memory = dict "requests" (merge (dict "memory" $settings.stream.resources.requests.memory) $settings.resources.requests)
+                "limits" (merge (dict "memory" $settings.stream.resources.limits.memory) $settings.resources.limits) }}
+          {{- end }}
+          resources: {{- toYaml $memory | nindent 12 }}
           securityContext:
             runAsNonRoot: true
             allowPrivilegeEscalation: false
