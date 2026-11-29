@@ -160,7 +160,7 @@ Built-in or external, each on its own ([resources.md](resources.md)).
 | `HAMMURAPI_SPEC_REPO` | empty | The repository of specifications: `owner/name` on GitHub, `group/project` (subgroups too) on GitLab |
 | `NABU_ASR` | `true` | Speech recognition of Nabu, the chart `nabu-asr` with the lanes `live` (voice on the site and voice messages) and `batch` (recordings of meetings) |
 | `NABU_ASR_ENGINE` | `whisper` | The engine of the live lane: `whisper` or `gigaam` |
-| `NABU_ASR_MODEL` | `small` | The model of the live lane: `tiny`, `base`, `small`, `medium`, `large-v3`, `large-v3-turbo`, `v4_rnnt` or `v4_ctc` |
+| `NABU_ASR_MODEL` | `small` | The model of the live lane: a Whisper size (`tiny`…`large-v3-turbo`, `.en` and distil variants) or a GigaAM checkpoint (`v1_ctc`…`v4_rnnt`, `v3_e2e_*`); `GET /models` of the service lists them |
 | `NABU_ASR_BATCH_ENGINE` | `whisper` | The engine of the batch lane: `whisper` or `gigaam` |
 | `NABU_ASR_BATCH_MODEL` | `large-v3-turbo` | The model of the batch lane |
 | `NABU_ASR_BATCH_REPLICAS` | `1` | Replicas of the batch lane: one meeting is recognised at a time per replica (`MEETING_CONCURRENCY`) |
