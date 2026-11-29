@@ -130,7 +130,7 @@ asr:
   # itself is the release nabu-asr of the stand (NABU_ASR).
   enabled: true
   # The namespace of the recogniser; empty — the namespace of this release. Its lanes are the services
-  # nabu-asr-live and nabu-asr-batch of the chart nabu-asr.
+  # the services asr and asr-batch of the chart nabu-asr (port 9000).
   namespace: ""
   # Replicas of the batch lane: one worker recognises one meeting at a time (MEETING_CONCURRENCY).
   batchReplicas: 1
