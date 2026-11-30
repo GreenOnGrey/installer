@@ -136,6 +136,8 @@ asr:
   batchReplicas: 1
   # MEETING_ASR_TIMEOUT: the longest recognition of a meeting; the batch lane's ASR_TIMEOUT is the same.
   timeout: 2h
+  # MEETING_ASR_POLL: how often the worker asks the batch lane about the job of a meeting (tech §2).
+  poll: 5s
 
 # The egress gateway of sandboxes (FTR.HMR.CMN-0007 tech §3.5): sandboxes with
 # granted proxies go outside only through it; proxy addresses are in the Nabu admin area.

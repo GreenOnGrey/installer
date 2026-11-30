@@ -86,6 +86,21 @@ spec:
             {{- with $root.Values.modelRevision }}
             - { name: ASR_MODEL_REVISION, value: {{ . | quote }} }
             {{- end }}
+            {{- if and (eq $lane "batch") $root.Values.jobs.enabled }}
+            {{- $jobs := $root.Values.jobs }}
+            # FTR.NAB.MEM-0003 tech §2: a recording is a job of the lane, and its state and audio live in the
+            # bucket of the stand — the same secret as nabu-core — so a job outlives the pod that took it.
+            - { name: ASR_JOBS_PREFIX, value: {{ $jobs.prefix | quote }} }
+            - { name: ASR_JOBS_PATH, value: /tmp/jobs }
+            - { name: ASR_JOBS_MAX, value: {{ $jobs.max | quote }} }
+            - { name: ASR_JOBS_MAX_BYTES, value: {{ $jobs.maxBytes | quote }} }
+            - { name: ASR_JOBS_TTL, value: {{ $jobs.ttl | quote }} }
+            - { name: S3_ENDPOINT, valueFrom: { secretKeyRef: { name: {{ $jobs.existingSecret }}, key: endpoint_host } } }
+            - { name: S3_USE_SSL, valueFrom: { secretKeyRef: { name: {{ $jobs.existingSecret }}, key: use_ssl } } }
+            - { name: S3_BUCKET, valueFrom: { secretKeyRef: { name: {{ $jobs.existingSecret }}, key: bucket } } }
+            - { name: S3_ACCESS_KEY, valueFrom: { secretKeyRef: { name: {{ $jobs.existingSecret }}, key: access_key } } }
+            - { name: S3_SECRET_KEY, valueFrom: { secretKeyRef: { name: {{ $jobs.existingSecret }}, key: secret_key } } }
+            {{- end }}
             # The engine may write its caches next to the weights, not into the read-only root.
             - { name: HOME, value: /tmp }
           readinessProbe: { httpGet: { path: /healthz, port: http }, periodSeconds: 10 }
@@ -165,4 +180,14 @@ spec:
       ports: [{ port: 53, protocol: UDP }, { port: 53, protocol: TCP }]
     - to: [{ ipBlock: { cidr: 0.0.0.0/0, except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16] } }]
       ports: [{ port: 443 }]
+    {{- if .Values.jobs.enabled }}
+    {{- with .Values.jobs.storageNamespace }}
+    # FTR.NAB.MEM-0003 tech §2: the jobs of the batch lane live in the built-in storage of the stand. The
+    # port is the container port of its pods, not the port of their Service; an external S3 is covered by
+    # the rule above.
+    - to:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: {{ . }} } }
+      ports: [{ port: {{ $.Values.jobs.storagePort }} }]
+    {{- end }}
+    {{- end }}
 {{- end }}
