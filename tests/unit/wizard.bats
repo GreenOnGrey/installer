@@ -151,17 +151,27 @@ EOF
 }
 
 @test "R17: TLS on a load balancer: no e-mail for Let's Encrypt; its addresses and the address of DNS" {
-  # Charts older than the minimum, whatever config/versions.env pins now: the wizard raises them.
-  NABU_CHART_VERSION=0.3.0 HAMMURAPI_CHART_VERSION=0.3.0
   answers 1 1 2 stand.example.com 203.0.113.9 10.0.0.0/24,10.0.1.5 1 gh-client gh-secret "" alice 1 1 1 "" "" "" "" "" "" "" "" "" "" yes
   wizard
   [ "$status" -eq 0 ] || { cat "$BATS_TEST_TMPDIR/out"; false; }
   grep -qx 'TLS_TERMINATION=external' "$FILE"
   grep -qx 'TLS_PROXY_CIDRS=10.0.0.0/24,10.0.1.5' "$FILE"
   grep -qx 'PUBLIC_IP=203.0.113.9' "$FILE"
-  grep -qx "NABU_CHART_VERSION=$TLS_EXTERNAL_CHART_MIN" "$FILE"
+  # R11, R25: a version belongs to the release set and never to the file the wizard writes
+  not_grep -q '_CHART_VERSION=' "$FILE"
   not_grep -q '^ACME_EMAIL=' "$FILE"
   [[ $output != *sslip.io* ]]
+}
+
+@test "R17: TLS on a load balancer with a chart of the release set below the minimum: the wizard stops, it does not write a version" {
+  # R11, R25: the wizard cannot raise the chart in the file — the next run would refuse the file — so it names
+  # the release set and stops instead of writing a pin that kills the install
+  NABU_CHART_VERSION=0.3.0 HAMMURAPI_CHART_VERSION=0.3.0
+  answers 1 1 2 stand.example.com 203.0.113.9 10.0.0.0/24,10.0.1.5 1 gh-client gh-secret "" alice 1 1 1 "" "" "" "" "" "" "" "" "" "" yes
+  wizard
+  [ "$status" -eq 2 ]
+  [[ $output == *NABU_CHART_VERSION* && $output == *"upgrade the installer"* ]]
+  not_grep -q '_CHART_VERSION=' "$FILE"
 }
 
 @test "R17: back from a load balancer to TLS on the ingress: its address is no longer PUBLIC_IP" {
@@ -212,6 +222,17 @@ EOF
   run wizard_extras <"$BATS_TEST_TMPDIR/answers"
   [ "$status" -eq 0 ] || { echo "$output"; false; }
   [[ $output != *"gives minikube at most"* && $output == *"Memory [12500m]"* ]]
+}
+
+@test "R11: the wizard drops a version of the release set from the file it rewrites" {
+  # a file of an older install holds a pin; keeping it would make the next run refuse the file (R11, R25)
+  FILE=$BATS_TEST_TMPDIR/local.env
+  printf 'POSTGRES_MODE=external\nNABU_CHART_VERSION=0.3.63\nHAMMURAPI_CORE_VERSION=v0.15.0\n' >"$FILE"
+  WIZARD_KEYS=()
+  run wizard_content "$FILE"
+  [ "$status" -eq 0 ]
+  [[ $output == *POSTGRES_MODE=external* ]]
+  [[ $output != *NABU_CHART_VERSION* && $output != *HAMMURAPI_CORE_VERSION* ]]
 }
 
 @test "R11: the model of the company network: the wizard asks its address, not the CIDRs" {

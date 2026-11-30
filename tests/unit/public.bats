@@ -591,7 +591,17 @@ external_tls() {
   NABU_CHART_VERSION=0.3.0 HAMMURAPI_CHART_VERSION=0.3.0
   run validate_products
   [ "$status" -eq 2 ]
-  [[ $output == *"NABU_CHART_VERSION is 0.3.0"*"$TLS_EXTERNAL_CHART_MIN"* ]]
+  [[ $output == *"NABU_CHART_VERSION is 0.3.0"* && $output == *"$TLS_EXTERNAL_CHART_MIN"* ]]
+  # R11: products are checked by family — the chart of Hammurapi of the release set does not hold a Nabu-only
+  # stand back, and the message no longer sends the version to the config file, where a version must not be
+  NABU_CHART_VERSION=$TLS_EXTERNAL_CHART_MIN HAMMURAPI_CHART_VERSION=0.3.0
+  run validate_products
+  [ "$status" -eq 0 ]
+  PRODUCTS=nabu,hammurapi
+  run validate_products
+  [ "$status" -eq 2 ]
+  [[ $output == *"HAMMURAPI_CHART_VERSION is 0.3.0"* && $output != *"config file"* ]]
+  PRODUCTS=nabu
   NABU_CHART_VERSION=$TLS_EXTERNAL_CHART_MIN HAMMURAPI_CHART_VERSION=0.4.0
   run validate_products
   [ "$status" -eq 0 ]

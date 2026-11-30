@@ -32,6 +32,8 @@ Services of `update`: `nabu-asr`, `nabu-core`, `nabu-web`, `hammurapi-core`, `ha
 
 Priority, lowest first: `config/defaults.env`, the config file, environment variables, flags. [`config/local.env.example`](../config/local.env.example) is an example of a config file. Secrets never go in the config file: a secret written there stops the run with code `2`. Give a secret as an environment variable or as `<KEY>_FILE`, the path of a file that holds it. `install` keeps secrets in the cluster, so later runs need them only to change them ([security.md](security.md)).
 
+The versions of [`config/versions.env`](../config/versions.env) never go in the config file either. They are the tested set of the release and change only through a pull request, so an install or a rollout of any tag is reproducible: the run stops with code `2` and names every version key it found there. Pin one service with `update <service> --to vX.Y.Z` ([update.md](update.md)); an environment variable of one run is the escape hatch.
+
 ### Target and machine
 
 | Key | Default | Meaning |

@@ -17,6 +17,24 @@ setup() {
   [[ $output != *"s3cret"* ]]
 }
 
+@test "R11: a version of the release set in local.env: code 2, every key named" {
+  # FTR.INFRA.INST-0001 R11, R25: versions come from config/versions.env only; a stale pin in the file of the machine
+  # made a rollout differ from the file of the release and from the rollouts of CI
+  printf 'NABU_CHART_VERSION=0.3.63\nHAMMURAPI_CORE_VERSION=v0.15.0\n' >"$BATS_TEST_TMPDIR/local.env"
+  run load_config "$ROOT" "$BATS_TEST_TMPDIR/local.env"
+  [ "$status" -eq 2 ]
+  [[ $output == *NABU_CHART_VERSION* && $output == *HAMMURAPI_CORE_VERSION* ]]
+  [[ $output == *"config/versions.env"* ]]
+}
+
+@test "R11: an environment variable still wins over a version of the release set" {
+  # an escape hatch for one run: the value of the environment, not of the file and not of the release set
+  printf 'NOTHING=1\n' >"$BATS_TEST_TMPDIR/local.env"
+  export NABU_CHART_VERSION=9.9.9
+  load_config "$ROOT" "$BATS_TEST_TMPDIR/local.env"
+  [ "$NABU_CHART_VERSION" = "9.9.9" ]
+}
+
 @test "SEC-03: a path to a password file (*_FILE) in local.env is allowed" {
   printf 'POSTGRES_PASSWORD_FILE=/secure/pg\n' >"$BATS_TEST_TMPDIR/local.env"
   run load_config "$ROOT" "$BATS_TEST_TMPDIR/local.env"

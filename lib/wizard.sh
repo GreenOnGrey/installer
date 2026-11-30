@@ -302,14 +302,10 @@ wizard_domain() {
       ask TLS_PROXY_CIDRS "Addresses or CIDRs of the load balancer, comma-separated" "$CIDR_LIST_RE" "such as 10.0.0.0/24,10.0.1.5"
     fi
     say "The load balancer redirects HTTP to HTTPS itself; the install answers on port 80 only."
-    # The charts of the products answer HTTP from this release on.
-    local chart
-    for chart in NABU_CHART_VERSION HAMMURAPI_CHART_VERSION; do
-      if [[ $(printf '%s\n%s\n' "$TLS_EXTERNAL_CHART_MIN" "${!chart}" | sort -V | head -1) != "$TLS_EXTERNAL_CHART_MIN" ]]; then
-        say "$chart=$TLS_EXTERNAL_CHART_MIN: the charts of the products answer HTTP behind a load balancer from this version on."
-        wizard_set "$chart" "$TLS_EXTERNAL_CHART_MIN"
-      fi
-    done
+    # R17, R11: the charts of the products answer HTTP behind a load balancer from TLS_EXTERNAL_CHART_MIN on.
+    # A version of a release is not the answer of the wizard, so an old chart stops the run instead of being
+    # written to the file, where the next run would refuse it.
+    check_product_charts_tls
     return
   fi
   # PUBLIC_IP named the load balancer; on the ingress it is the address of the machine, detected when empty.
@@ -750,11 +746,13 @@ env_line() {
   fi
 }
 
-# wizard_content <file> — the file with the answered keys replaced: other lines and comments stay.
+# wizard_content <file> — the file with the answered keys replaced: other lines and comments stay. A version of the
+# release set does not: it changed only through a PR (R11, R25), and the next run refuses a file that holds one.
 wizard_content() {
-  local k
+  local k versions
+  versions=" $(env_keys "$ROOT/config/versions.env" | tr '\n' ' ') "
   if [[ -f $1 ]]; then
-    awk -v keys=" ${WIZARD_KEYS[*]} " -v header="$WIZARD_HEADER" '
+    awk -v keys=" ${WIZARD_KEYS[*]} $versions " -v header="$WIZARD_HEADER" '
       $0 == header { next }
       match($0, /^[[:space:]]*[A-Z_][A-Z0-9_]*=/) {
         k = substr($0, RSTART, RLENGTH - 1); sub(/^[[:space:]]*/, "", k)
