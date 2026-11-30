@@ -117,6 +117,18 @@ load_config() {
         die "$E_USAGE" "$key is written directly in $local_file; use ${key}_FILE or an environment variable"
       fi
     done
+    # R11, R25: the versions are the release set of config/versions.env and change only through a PR, so an install and
+    # a rollout of any tag are reproducible. A version in the file of the machine would differ from the file of the
+    # release and from the rollouts CI makes; one service is pinned by `update <service> --to vX.Y.Z`.
+    local -a pinned=()
+    local release_keys
+    release_keys=$(env_keys "$root/config/versions.env")
+    while read -r key; do
+      grep -qx "$key" <<<"$release_keys" && pinned+=("$key")
+    done < <(env_keys "$local_file")
+    if ((${#pinned[@]})); then
+      die "$E_USAGE" "$(IFS=,; echo "${pinned[*]}") in $local_file: versions are the release set of config/versions.env and are not set per machine; remove the line — one service is pinned by update <service> --to vX.Y.Z"
+    fi
   fi
   set -a
   for f in "${files[@]}"; do

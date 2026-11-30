@@ -34,6 +34,12 @@ Services: `nabu-asr`, `nabu-core`, `nabu-web`, `hammurapi-core`, `hammurapi-web`
 
 A version given with `--to` is a **pin**. `install` keeps it and `status` shows it. `update <service>` without `--to` removes the pin of that service, and `update` without a service removes all of them. A pin is stored only after its rollout succeeded.
 
+A version key in the config file of the machine (`config/local.env`) is refused with code `2`, and every such key is named: the versions of the set are not set per machine, so a stale pin cannot make a rollout differ from this release. Remove those lines — a pin is `update <service> --to vX.Y.Z`:
+
+```sh
+sed -i -E '/^[A-Z_]+_VERSION=/d; /^[A-Z_]+_CHART_VERSION=/d' config/local.env
+```
+
 ## Going back
 
 A version below the running one may need a database the old version cannot read. A product allows going back only through the annotation `greenongrey.tech/downgrade-safe-to: vX.Y.Z` of its chart: any version from it up is safe. Without the annotation, or below it, `update` refuses with code `2` and changes nothing.

@@ -70,6 +70,22 @@ require_product_secret() {
 
 # validate_products — the products and their sign-in; missing values go to CONFIG_MISSING. Only install
 # calls it: status serves the rollouts of every product and does not depend on the sign-in of a product.
+# check_product_charts_tls — R17: the charts below TLS_EXTERNAL_CHART_MIN have no ingress.tls, so their Ingresses
+# would answer HTTPS only while the load balancer sends HTTP. Only the families of this install are checked: a
+# Nabu-only stand is not held back by the chart of Hammurapi, whose pin comes from deploy/versions.env of
+# hammurapi-core. Versions are the release set and are not set per machine (R11, R25).
+check_product_charts_tls() {
+  tls_external || return 0
+  local chart
+  local -a charts=()
+  has_product nabu && charts+=(NABU_CHART_VERSION)
+  has_product hammurapi && charts+=(HAMMURAPI_CHART_VERSION)
+  for chart in "${charts[@]}"; do
+    [[ $(printf '%s\n%s\n' "$TLS_EXTERNAL_CHART_MIN" "${!chart}" | sort -V | head -1) == "$TLS_EXTERNAL_CHART_MIN" ]] ||
+      die "$E_USAGE" "TLS_TERMINATION=external needs the charts of the products from $TLS_EXTERNAL_CHART_MIN: $chart is ${!chart} in config/versions.env of this release; versions are not set per machine — upgrade the installer"
+  done
+}
+
 validate_products() {
   local p
   while read -r p; do
@@ -92,14 +108,8 @@ validate_products() {
     log "PRODUCTS: Hammurapi needs Nabu, so Nabu is installed too"
   fi
   [[ -n $(product_list) ]] || return 0
-  local what="PRODUCTS=$(product_list | paste -sd, -)" chart
-  # Older charts have no ingress.tls: their Ingresses would answer HTTPS only, and the load balancer sends HTTP.
-  if tls_external; then
-    for chart in NABU_CHART_VERSION HAMMURAPI_CHART_VERSION; do
-      [[ $(printf '%s\n%s\n' "$TLS_EXTERNAL_CHART_MIN" "${!chart}" | sort -V | head -1) == "$TLS_EXTERNAL_CHART_MIN" ]] ||
-        die "$E_USAGE" "TLS_TERMINATION=external needs the charts of the products from $TLS_EXTERNAL_CHART_MIN: $chart is ${!chart}; set $chart=$TLS_EXTERNAL_CHART_MIN or newer in the config file"
-    done
-  fi
+  local what="PRODUCTS=$(product_list | paste -sd, -)"
+  check_product_charts_tls
   [[ ${PUBLIC_ACCESS:-false} == true ]] ||
     add_missing PUBLIC_ACCESS "$what: set PUBLIC_ACCESS=true, as the products need HTTPS and OAuth callbacks"
   require_param "$what" AUTH_PROVIDER
@@ -470,7 +480,9 @@ deploy_products_of() {
   ensure_nabu_client
   save_product_inputs
   case $component in
-    nabu-asr) [[ ${NABU_ASR:-true} == true ]] || die "$E_USAGE" "nabu-asr is off (NABU_ASR=false)" ;;
+    nabu-asr)
+      [[ ${NABU_ASR:-true} == true ]] || die "$E_USAGE" "nabu-asr is off (NABU_ASR=false)"
+      ;& # the recogniser is a product of nabu-deploy as well: its script, namespace and chart are the ones below
     nabu-*) script=nabu-deploy ns=$(nabu_ns) chart=$NABU_CHART_VERSION ;;
     hammurapi-*) script=hammurapi-deploy ns=$(hammurapi_ns) chart=$HAMMURAPI_CHART_VERSION ;;
   esac

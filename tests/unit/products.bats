@@ -56,6 +56,22 @@ nabu_github() {
   [[ ${CONFIG_MISSING[*]} == *OIDC_ISSUER* && ${CONFIG_MISSING[*]} == *OIDC_CLIENT_ID* && ${CONFIG_MISSING[*]} == *OIDC_CLIENT_SECRET* ]]
 }
 
+@test "R11: update of the recogniser alone — nabu-deploy, the namespace of Nabu and its chart" {
+  # FTR.NAB.MEM-0003: `update nabu-asr --to vX.Y.Z` took the branch of nabu-asr, which checked the flag only and left
+  # the script, the namespace and the chart empty: the rollout died instead of deploying the recogniser
+  nabu_github
+  NABU_ASR=true NABU_CHART_VERSION=0.3.65
+  PRODUCT_BIN=$BATS_TEST_TMPDIR/bin
+  mkdir -p "$PRODUCT_BIN"
+  printf '#!/usr/bin/env bash\necho "nabu-deploy $*" >>"$CALLS"\ncat >/dev/null\n' >"$PRODUCT_BIN/nabu-deploy"
+  recorded_products() { echo '{"nabu-asr":"v0.3.0"}'; }
+  check_nabu_client_secret() { :; }
+  run deploy_products_of nabu-asr
+  [ "$status" -eq 0 ]
+  run cat "$CALLS"
+  [[ $output == *"nabu-deploy nabu-asr"*"0.3.65"* ]]
+}
+
 @test "R11: no products: nothing is required and nothing rolls out" {
   PRODUCTS=
   validate_products
