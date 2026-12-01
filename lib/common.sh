@@ -67,6 +67,13 @@ retry() {
   done
 }
 
+# log_tail <file> <lines> — the last non-empty lines of a log: the reason of a failure goes into a
+# message from the log of the command that failed.
+log_tail() {
+  local lines=${2:-3}
+  grep -v '^$' "$1" 2>/dev/null | tail -"$lines" || true
+}
+
 have() { command -v "$1" >/dev/null 2>&1; }
 
 # as_root <command…> — through sudo unless already root.

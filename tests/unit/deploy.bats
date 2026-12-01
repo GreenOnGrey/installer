@@ -219,6 +219,71 @@ last_json() { printf '%s\n' "$output" | tail -n 1; }
   not_called "upgrade --install"
 }
 
+@test "RES-16 (U), R37: a chart that did not download is repeated, and the release takes the file" {
+  load_script
+  retry() { fast_retry "$@"; }
+  stub_helm '
+[[ $* == *"pull vector/vector"* ]] && {
+  [[ -e $BATS_TEST_TMPDIR/once ]] && exit 0
+  : >"$BATS_TEST_TMPDIR/once"
+  # A download that fails leaves no file behind: the release may take only what the next attempt writes.
+  rm -f "$destination"/*.tgz
+  echo "Error: failed to download vector/vector" >&2
+  exit 1
+}
+exit 0'
+  run release vector storages vector/vector "$VECTOR_CHART_VERSION" vector.yaml
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$(grep -c "helm pull vector/vector" "$CALLS")" -eq 2 ]
+  called "upgrade --install vector $WORK_DIR/charts/vector/vector-$VECTOR_CHART_VERSION.tgz"
+}
+
+@test "RES-16 (U), R37: a chart that is already in the work directory is not downloaded again" {
+  load_script
+  mkdir -p "$WORK_DIR/charts/vm"
+  : >"$WORK_DIR/charts/vm/victoria-logs-single-$VL_SINGLE_CHART_VERSION.tgz"
+  run release victoria-logs observability vm/victoria-logs-single "$VL_SINGLE_CHART_VERSION" victoria-logs.yaml
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  not_called "helm pull"
+  called "upgrade --install victoria-logs $WORK_DIR/charts/vm/victoria-logs-single-$VL_SINGLE_CHART_VERSION.tgz"
+}
+
+@test "RES-16 (U), R37: a chart that does not download: code 13 with the reason of helm, and no release" {
+  load_script
+  retry() { fast_retry "$@"; }
+  stub_helm '
+[[ $* == *"pull strimzi/strimzi-kafka-operator"* ]] && {
+  echo "Error: looks like https://strimzi.io/charts/ is not a valid chart repository" >&2
+  exit 1
+}
+exit 0'
+  run release strimzi storages strimzi/strimzi-kafka-operator "$STRIMZI_CHART_VERSION" strimzi.yaml
+  [ "$status" -eq "$E_DEPLOY" ]
+  [[ $output == *"release strimzi: failed to download chart strimzi/strimzi-kafka-operator"* ]]
+  [[ $output == *"is not a valid chart repository"* ]]
+  [ "$(grep -c "helm pull strimzi" "$CALLS")" -eq 3 ]
+  not_called "upgrade --install"
+}
+
+@test "RES-16 (U), R37: the reason of a failed release goes into the run log, not only into its file" {
+  load_script
+  stub_helm '
+[[ $* == *"upgrade --install grafana"* ]] && { echo "Error: INSTALLATION FAILED: context deadline exceeded" >&2; exit 1; }
+exit 0'
+  run release grafana observability grafana-community/grafana "$GRAFANA_CHART_VERSION" grafana.yaml
+  [ "$status" -eq "$E_DEPLOY" ]
+  [[ $output == *"release grafana: Error: INSTALLATION FAILED: context deadline exceeded"* ]]
+  [[ $output == *"see $RUN_DIR/helm-grafana.log"* ]]
+}
+
+@test "RES-16 (U), R37: a local chart keeps its directory and is not downloaded" {
+  load_script
+  run release_local storages storages "$WORK_DIR/chart"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  not_called "helm pull"
+  called "upgrade --install storages $WORK_DIR/chart"
+}
+
 @test "FTR.INFRA.INST-0001 R17: OBSERVABILITY=false: no namespace of its own and no Grafana password" {
   load_script
   OBSERVABILITY=false
