@@ -18,9 +18,21 @@ K=(kubectl --context "$KUBE_CONTEXT")
 RUN_LOG=$(mktemp)
 
 pass() { echo "✓ $*"; }
+
+# show_helm — the reason of the release that broke: the message of the run names its log, and the log
+# holds what helm answered. The runner deletes it with the rest of the logs of the run.
+show_helm() {
+  local file
+  file=$(grep -oE '[^ ]+/helm-[^ ]+\.log' "$RUN_LOG" | tail -1) || true
+  [[ -n $file && -f $file ]] || return 0
+  echo "--- $(basename "$file")" >&2
+  tail -10 "$file" >&2
+}
+
 fail() {
   echo "✗ $*" >&2
   tail -40 "$RUN_LOG" >&2 || true
+  show_helm
   "${K[@]}" get pods -A >&2 || true
   exit 1
 }

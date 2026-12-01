@@ -26,16 +26,66 @@ helm_repos() {
   retry 3 15 helm repo update >/dev/null || die "$E_DEPLOY" "helm repo update failed"
 }
 
+# chart_tarball <chart> <version> — the file of a chart from a repository, downloaded with retries into
+# the work directory, next to the other downloads of a run. A download is the part of a release that
+# fails on a bad network and does not depend on the cluster, so it is repeated; the release itself is
+# not: its rollout keeps its timeout (R37). The path is left in CHART_TARBALL; code 1 on failure, with
+# the reason of helm in CHART_ERROR.
+chart_tarball() {
+  local chart=$1 version=$2
+  local repo=${chart%%/*} name=${chart##*/}
+  local dir=$WORK_DIR/charts/$repo
+  local file=$dir/$name-$version.tgz tmp pulled answer
+  CHART_TARBALL=$file CHART_ERROR=
+  [[ -f $file ]] && return 0
+  mkdir -p "$dir"
+  tmp=$(mktemp -d "$dir/pull.XXXXXX")
+  local error=
+  if ! retry 3 10 helm pull "$chart" --version "$version" --destination "$tmp" >"$tmp/pull.log" 2>&1; then
+    answer=$(log_tail "$tmp/pull.log" 1)
+    error="failed to download chart $chart $version: ${answer:-no answer of helm}"
+  else
+    # The file is named after the chart, and a chart such as strimzi names it its own way: take what
+    # the download left, not the name it should have.
+    pulled=$(find "$tmp" -maxdepth 1 -name '*.tgz' -print -quit)
+    if [[ -z $pulled ]]; then
+      error="failed to download chart $chart $version: nothing was written to $dir"
+    elif ! mv -f "$pulled" "$file" 2>/dev/null; then
+      error="failed to download chart $chart $version: cannot move $pulled to $file"
+    fi
+  fi
+  rm -rf "$tmp"
+  if [[ -n $error ]]; then
+    CHART_ERROR=$error
+    return 1
+  fi
+}
+
 # release <release> <ns> <chart> <version|-> <values file|-> [helm arguments…]
 release() {
   local name=$1 ns=$2 chart=$3 version=$4 values=$5
   shift 5
-  local args=(upgrade --install "$name" "$chart" -n "$ns" --wait --timeout "$HELM_TIMEOUT")
-  [[ $version != - ]] && args+=(--version "$version")
+  local chart_src=$chart
+  # The chart of a repository is downloaded first: a failed download is reported here, with the reason
+  # of helm, instead of a release that was not deployed.
+  if [[ $version != - ]]; then
+    if chart_tarball "$chart" "$version"; then
+      chart_src=$CHART_TARBALL
+    else
+      RESULT_FAILED+=("$name")
+      die "$E_DEPLOY" "release $name: $CHART_ERROR"
+    fi
+  fi
+  # The file of the chart carries its version, the directory of a local chart has nothing to pin.
+  local args=(upgrade --install "$name" "$chart_src" -n "$ns" --wait --timeout "$HELM_TIMEOUT")
   [[ $values != - ]] && args+=(-f "$ROOT/values/$values")
   if [[ $version == - ]]; then log "release $name (local chart)"; else log "release $name ($chart $version)"; fi
   if ! run_cmd hm "${args[@]}" "$@" >"$RUN_DIR/helm-$name.log" 2>&1; then
     RESULT_FAILED+=("$name")
+    # The reason stays in the log of the release; its last lines go into the run log too, because on a
+    # CI runner and in a closed terminal nobody reads the file.
+    local reason
+    while read -r reason; do warn "release $name: $reason"; done < <(log_tail "$RUN_DIR/helm-$name.log")
     die "$E_DEPLOY" "release $name was not deployed, see $RUN_DIR/helm-$name.log"
   fi
   RELEASES+=("$name $version")

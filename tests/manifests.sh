@@ -147,12 +147,27 @@ kubeconform_dir() {
   fi
 }
 
-# crd_schemas — JSON schemas of CRs (Kafka, KafkaNodePool, Cluster) from operator CRDs.
+# crd_schemas — JSON schemas of CRs (Kafka, KafkaNodePool, Cluster) from the CRDs of the operators.
+# The charts of the operators are rendered here, with retries, and not taken from a combination: the
+# combinations swap the storages inside and outside, and one combination that did not render must not
+# leave the kubeconform checks of the others without schemas. Code 1 if an operator does not render.
 crd_schemas() {
-  local schemas=$OUT/schemas
-  rm -rf "$schemas"
-  mkdir -p "$schemas"
-  docs_json "$1"/helm-strimzi.log "$1"/helm-cnpg.log | jq -c 'select(.kind == "CustomResourceDefinition")' |
+  local schemas=$OUT/schemas dir=$OUT/crd-schemas operator chart version
+  rm -rf "$schemas" "$dir"
+  mkdir -p "$schemas" "$dir"
+  for operator in strimzi cnpg; do
+    if [[ $operator == strimzi ]]; then
+      chart=strimzi/strimzi-kafka-operator version=$STRIMZI_CHART_VERSION
+    else
+      chart=cnpg/cloudnative-pg version=$CNPG_CHART_VERSION
+    fi
+    if ! retry 3 10 helm template "$operator" "$chart" --version "$version" --kube-version "$KUBE_VERSION" \
+      --include-crds >"$dir/$operator.log" 2>&1; then
+      fail "crd schemas: $chart $version: $(log_tail "$dir/$operator.log" 1)"
+      return 1
+    fi
+  done
+  docs_json "$dir"/*.log | jq -c 'select(.kind == "CustomResourceDefinition")' |
     while IFS= read -r crd; do
       local group kind
       group=$(jq -r .spec.group <<<"$crd")
@@ -602,13 +617,98 @@ public_access_charts() {
   fi
 }
 
+# render_or_fail <dir> <label> — the releases of the current configuration rendered into <dir>. On
+# failure: the last lines of the render log, which name the release that broke and what helm answered,
+# and code 1. The log is kept next to the output: render clears the directory itself.
+render_or_fail() {
+  local dir=$1 label=$2 log
+  log=$OUT/render-$(basename "$dir").log
+  if (render "$dir") >"$log" 2>&1; then
+    return 0
+  fi
+  fail "render $label"
+  log_tail "$log" 3 | sed 's/^/      /'
+  return 1
+}
+
+# finish — the summary of the run and its exit code.
+finish() {
+  if ((FAILURES)); then
+    printf '\n%sChecks failed: %d%s\n' "$C_RED" "$FAILURES" "$C_RESET"
+    exit 1
+  fi
+  printf '\n%sAll manifest checks passed%s\n' "$C_GREEN" "$C_RESET"
+}
+
+# --- the combination with every storage inside: retention, Postgres, the level of the logs ---
+
+# retention_checks — OBS-02: the retention of metrics and logs, and the values of the configuration.
+retention_checks() {
+  printf '\nretention\n'
+  local vm vl
+  vm=$(docs_json "$OUT/iii/helm-victoria-metrics.log" | jq -r 'select(.kind == "StatefulSet") | .spec.template.spec.containers[0].args[]' | grep -c -- '-retentionPeriod=7d' || true)
+  vl=$(docs_json "$OUT/iii/helm-victoria-logs.log" | jq -r 'select(.kind == "StatefulSet") | .spec.template.spec.containers[0].args[]' | grep -c -- '-retentionPeriod=3d' || true)
+  if [[ $vm == 1 && $vl == 1 ]]; then pass "OBS-02: retentionPeriod 7d and 3d"; else fail "OBS-02: retentionPeriod of metrics/logs is not 7d/3d"; fi
+  POSTGRES_MODE=internal VM_RETENTION=14d VL_RETENTION=1d
+  # The failed render is already counted: the values have nothing left to be read from.
+  if ! render_or_fail "$OUT/retention" "the retention values"; then
+    return 0
+  fi
+  vm=$(docs_json "$OUT/retention/helm-victoria-metrics.log" | jq -r 'select(.kind == "StatefulSet") | .spec.template.spec.containers[0].args[]' | grep -c -- '-retentionPeriod=14d' || true)
+  vl=$(docs_json "$OUT/retention/helm-victoria-logs.log" | jq -r 'select(.kind == "StatefulSet") | .spec.template.spec.containers[0].args[]' | grep -c -- '-retentionPeriod=1d' || true)
+  if [[ $vm == 1 && $vl == 1 ]]; then pass "OBS-02: values from the configuration apply"; else fail "OBS-02: VM_RETENTION/VL_RETENTION did not apply"; fi
+}
+
+# postgres_checks — RES-13: the limit and the parameters of the built-in Postgres, the alert about a restart.
+postgres_checks() {
+  printf '\nRES-13: built-in Postgres\n'
+  local pg_limit pg_params
+  pg_limit=$(docs_json "$OUT/iii/helm-storages.log" | jq -r 'select(.kind == "Cluster") | .spec.resources.limits.memory' | head -1)
+  pg_params=$(docs_json "$OUT/iii/helm-storages.log" | jq -r 'select(.kind == "Cluster")
+      | [.spec.postgresql.parameters.shared_buffers, .spec.postgresql.parameters.max_connections, .spec.postgresql.parameters.work_mem] | join(" ")' | head -1)
+  if [[ $pg_limit == 2Gi && $pg_params == "512MB 50 8MB" ]] && grep -q 'stand-postgres-restarts' "$OUT/iii/helm-grafana.log"; then
+    pass "RES-13: Postgres 2Gi with the parameters of the limit, the alert about restarts is provisioned"
+  else
+    fail "RES-13: Postgres limit '$pg_limit', parameters '$pg_params', the alert rule is missing or not rendered"
+  fi
+}
+
+# log_level_checks — RES-14: the level is a field of Vector, and the Grafana datasource has its rules.
+log_level_checks() {
+  printf '\nRES-14: log level\n'
+  if grep -q 'parse_json(.message)' "$OUT/iii/helm-vector.log" && grep -q 'logLevelRules' "$OUT/iii/helm-grafana.log"; then
+    pass "RES-14: the level is a field of Vector and a rule of the Grafana datasource"
+  else
+    fail "RES-14: no level extraction in Vector or no logLevelRules in the datasource"
+  fi
+}
+
+# local_charts — QUAL-02: helm lint of the local charts. The chart of the storages is linted always; the
+# dashboards, which the combination iii stages into its work directory, only when that combination
+# rendered.
+local_charts() {
+  printf '\nlocal charts\n'
+  local dashboards=$OUT/iii/work/hammurapi-dashboards ok=1
+  helm lint "$ROOT/charts/hammurapi-storages" --set kafka.version=4 --set postgres.image=x >/dev/null || ok=0
+  [[ -d $dashboards ]] && { helm lint "$dashboards" >/dev/null || ok=0; }
+  if ((ok)); then pass "QUAL-02: helm lint of local charts"; else fail "QUAL-02: helm lint"; fi
+}
+
 main() {
   if [[ ${SKIP_REPOS:-0} != 1 ]]; then
     RUN_DIR=$OUT
     mkdir -p "$OUT"
     helm_repos
   fi
-  local combo pg kafka s3 first=1
+  # The schemas of the CRs come first: every combination but the one with all storages outside renders a
+  # Kafka or a Postgres object, and kubeconform has nothing to check them against without the schemas.
+  printf '\nCRD schemas\n'
+  if ! crd_schemas; then
+    finish
+  fi
+  pass "crd schemas: Kafka and Postgres"
+  local combo pg kafka s3
+  local all_inside=1
   for combo in iii iie iei iee eii eie eei eee; do
     pg=${combo:0:1} kafka=${combo:1:1} s3=${combo:2:1}
     POSTGRES_MODE=$([[ $pg == i ]] && echo internal || echo external)
@@ -619,15 +719,9 @@ main() {
     S3_ENDPOINT=https://storage.googleapis.com
     local label="postgres=$POSTGRES_MODE kafka=$KAFKA_MODE s3=$S3_MODE" dir=$OUT/$combo
     printf '\n%s\n' "$label"
-    # Render output goes to a log next to the combination's directory (render clears it):
-    # on an error it shows what broke, such as downloading an external chart.
-    (render "$dir") >"$OUT/render-$combo.log" 2>&1 || {
-      fail "render $label: $(tail -5 "$OUT/render-$combo.log" "$dir"/helm-*.log 2>/dev/null | grep -v '^==>' | grep -v '^$' | tail -5 | tr '\n' ' ')"
+    if ! render_or_fail "$dir" "$label"; then
+      [[ $combo == iii ]] && all_inside=0
       continue
-    }
-    if ((first)); then
-      crd_schemas "$dir"
-      first=0
     fi
     kubeconform_dir "$dir" "$label"
     check_resources "$dir" "$label"
@@ -639,47 +733,27 @@ main() {
 
   printf '\nexternal Postgres by IP\n'
   POSTGRES_MODE=external KAFKA_MODE=internal S3_MODE=internal POSTGRES_HOST=10.20.0.5
-  (render "$OUT/ip") >/dev/null 2>&1 || true
-  if docs_json "$OUT/ip/helm-storages.log" | jq -e 'select(.kind == "EndpointSlice" and .endpoints[0].addresses[0] == "10.20.0.5"
-      and .metadata.labels["kubernetes.io/service-name"] == "postgres")' >/dev/null &&
-    docs_json "$OUT/ip/helm-storages.log" | jq -e 'select(.kind == "Service" and .metadata.name == "postgres" and (.spec.selector == null))' >/dev/null; then
-    pass "EXT-02: the service postgres without a selector and an EndpointSlice with 10.20.0.5"
-  else
-    fail "EXT-02: no service without a selector or EndpointSlice for the IP"
+  if render_or_fail "$OUT/ip" "the external Postgres by IP"; then
+    if docs_json "$OUT/ip/helm-storages.log" | jq -e 'select(.kind == "EndpointSlice" and .endpoints[0].addresses[0] == "10.20.0.5"
+        and .metadata.labels["kubernetes.io/service-name"] == "postgres")' >/dev/null &&
+      docs_json "$OUT/ip/helm-storages.log" | jq -e 'select(.kind == "Service" and .metadata.name == "postgres" and (.spec.selector == null))' >/dev/null; then
+      pass "EXT-02: the service postgres without a selector and an EndpointSlice with 10.20.0.5"
+    else
+      fail "EXT-02: no service without a selector or EndpointSlice for the IP"
+    fi
   fi
 
-  printf '\nretention\n'
-  local vm vl
-  vm=$(docs_json "$OUT/iii/helm-victoria-metrics.log" | jq -r 'select(.kind == "StatefulSet") | .spec.template.spec.containers[0].args[]' | grep -c -- '-retentionPeriod=7d' || true)
-  vl=$(docs_json "$OUT/iii/helm-victoria-logs.log" | jq -r 'select(.kind == "StatefulSet") | .spec.template.spec.containers[0].args[]' | grep -c -- '-retentionPeriod=3d' || true)
-  if [[ $vm == 1 && $vl == 1 ]]; then pass "OBS-02: retentionPeriod 7d and 3d"; else fail "OBS-02: retentionPeriod of metrics/logs is not 7d/3d"; fi
-  POSTGRES_MODE=internal VM_RETENTION=14d VL_RETENTION=1d
-  (render "$OUT/retention") >/dev/null 2>&1 || true
-  vm=$(docs_json "$OUT/retention/helm-victoria-metrics.log" | jq -r 'select(.kind == "StatefulSet") | .spec.template.spec.containers[0].args[]' | grep -c -- '-retentionPeriod=14d' || true)
-  vl=$(docs_json "$OUT/retention/helm-victoria-logs.log" | jq -r 'select(.kind == "StatefulSet") | .spec.template.spec.containers[0].args[]' | grep -c -- '-retentionPeriod=1d' || true)
-  if [[ $vm == 1 && $vl == 1 ]]; then pass "OBS-02: values from the configuration apply"; else fail "OBS-02: VM_RETENTION/VL_RETENTION did not apply"; fi
-
-  printf '\nRES-13: built-in Postgres\n'
-  local pg_limit pg_params
-  pg_limit=$(docs_json "$OUT/iii/helm-storages.log" | jq -r 'select(.kind == "Cluster") | .spec.resources.limits.memory' | head -1)
-  pg_params=$(docs_json "$OUT/iii/helm-storages.log" | jq -r 'select(.kind == "Cluster")
-      | [.spec.postgresql.parameters.shared_buffers, .spec.postgresql.parameters.max_connections, .spec.postgresql.parameters.work_mem] | join(" ")' | head -1)
-  if [[ $pg_limit == 2Gi && $pg_params == "512MB 50 8MB" ]] && grep -q 'stand-postgres-restarts' "$OUT/iii/helm-grafana.log"; then
-    pass "RES-13: Postgres 2Gi with the parameters of the limit, the alert about restarts is provisioned"
+  # The checks below read the combination iii, the only one with every storage inside; without its
+  # render there is nothing to read, and the failed render is already counted.
+  local_charts
+  if ((all_inside)); then
+    retention_checks
+    postgres_checks
+    log_level_checks
   else
-    fail "RES-13: Postgres limit '$pg_limit', parameters '$pg_params', the alert rule is missing or not rendered"
+    printf '\n%sskipped: the combination postgres=internal kafka=internal s3=internal did not render%s\n' \
+      "$C_YELLOW" "$C_RESET"
   fi
-
-  printf '\nRES-14: log level\n'
-  if grep -q 'parse_json(.message)' "$OUT/iii/helm-vector.log" && grep -q 'logLevelRules' "$OUT/iii/helm-grafana.log"; then
-    pass "RES-14: the level is a field of Vector and a rule of the Grafana datasource"
-  else
-    fail "RES-14: no level extraction in Vector or no logLevelRules in the datasource"
-  fi
-
-  printf '\nlocal charts\n'
-  if helm lint "$ROOT/charts/hammurapi-storages" --set kafka.version=4 --set postgres.image=x >/dev/null &&
-    helm lint "$OUT/iii/work/hammurapi-dashboards" >/dev/null; then pass "QUAL-02: helm lint of local charts"; else fail "QUAL-02: helm lint"; fi
 
   hammurapi_charts
   nabu_charts
@@ -688,11 +762,7 @@ main() {
   product_ingress
   mcp_chart
 
-  if ((FAILURES)); then
-    printf '\n%sChecks failed: %d%s\n' "$C_RED" "$FAILURES" "$C_RESET"
-    exit 1
-  fi
-  printf '\n%sAll manifest checks passed%s\n' "$C_GREEN" "$C_RESET"
+  finish
 }
 
 main "$@"

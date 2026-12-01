@@ -255,3 +255,10 @@ Built-in or external, each on its own ([resources.md](resources.md)).
 | `diagnostics` | On failure, the run log; `diagnostics/` sits next to it |
 
 The log of each run is `logs/<time>/run.log` of the installer directory. The `diagnostics/` directory also holds `nodes.txt` (`kubectl describe nodes`) and, on minikube, `host-network.txt` (`ip_forward`, `nat/POSTROUTING`, `FORWARD`).
+
+A release keeps the output of Helm in `helm-<release>.log` of the same directory, and the last lines of that
+file go into `run.log` too: the reason of a failure is in the log of the run, not only in a file of a
+machine that somebody has to find. A chart of a repository is downloaded into `.work/charts/` before it is
+rolled out, three attempts with a pause between them: a download that does not pass stops the run with code
+`13` and the answer of Helm, names the chart and its version, and leaves the release itself unrepeated —
+its rollout keeps its own timeout. A chart that is already in `.work/charts/` is not downloaded again.
