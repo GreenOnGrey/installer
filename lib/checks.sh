@@ -456,6 +456,16 @@ cluster_allocatable_memory() {
   echo "$total"
 }
 
+# check_profile — the profile of minikube was created with other resources than the configuration (R38):
+# minikube applies them only when it creates the machine, so the node keeps its size until a resize.
+check_profile() {
+  target_external && return 0
+  local drift
+  drift=$(profile_drift)
+  [[ -n $drift ]] || return 0
+  record profile warn "the profile $MK_PROFILE: $drift — --resize recreates it with the configuration"
+}
+
 # collect_resources — total memory requests and containers without requests or limits.
 check_resources() {
   local pods missing ns pressure limit
@@ -480,9 +490,13 @@ check_resources() {
       | .spec.containers[] | .resources.requests.memory // empty' <<<"$pods")
   MEM_ALLOCATABLE=$(cluster_allocatable_memory)
   # On minikube the node runs in a container of MK_MEMORY: the memory it reports is the memory of the machine,
-  # but the container cannot use more than the profile. The budget follows the smaller of the two.
+  # but the container cannot use more than the profile. The budget follows the smaller of the two — and the
+  # profile keeps the size it was created with (R38), so the configuration of this run is only the fallback.
   if ! target_external; then
     limit=$(mk_memory_limit)
+    local applied
+    applied=$(profile_value Memory)
+    if [[ -n $applied ]]; then limit=$((applied * 1024 * 1024)); fi
     ((limit > 0 && limit < MEM_ALLOCATABLE)) && MEM_ALLOCATABLE=$limit
   fi
   local pct=0
@@ -547,6 +561,7 @@ run_checks() {
   CHECK_RESULTS=()
   # First: when the machine itself is out of memory, every other check reports its own symptom.
   check_host_memory
+  check_profile
   check_pods
   if ! observability_enabled; then
     debug "observability is off: no checks of Grafana, metrics and logs"

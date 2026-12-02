@@ -23,6 +23,10 @@ The config file `/etc/greenongrey/installer.env` stays where it is, and secrets 
 
 A failed service stops the update. Nothing is rolled back. The JSON result lists what was `updated`, what `failed` and what was `skipped`. Fix the cause and run `update` again.
 
+## Resources of the profile
+
+`MK_CPUS`, `MK_MEMORY` and `MK_DISK` of the config file apply when the profile of minikube is created. When the profile was created with other resources, the plan names the difference and `update` asks whether to recreate the profile with the resources of the configuration: the stand stops and starts again, its data stays, and there is no rollback — back it up first ([minikube.md](minikube.md#size-of-the-profile)). `--resize` answers yes without a question; without a terminal and without `--resize` the profile keeps its resources and the checks show a warning. The same question is asked by `install`.
+
 ## One service
 
 ```sh

@@ -31,7 +31,9 @@ Versions are in [`config/versions.env`](../config/versions.env). The object stor
 
 ## Size of the profile
 
-`MK_CPUS`, `MK_MEMORY` and `MK_DISK` apply when the profile is created. To change them later, run `uninstall` and `install` again, which deletes the data of built-in storages: back up first.
+`MK_CPUS`, `MK_MEMORY` and `MK_DISK` apply when the profile is created: minikube takes them only then. A running profile with other resources than the configuration is reported by the check `profile` (a warning) and by the plan of `update`. Both `install` and `update` ask in a terminal whether to recreate the profile with the resources of the configuration; `--resize` answers yes without a question. The profile stops and starts again, and the stand with it: the data of the stand lives in the directory of the profile on the host, so it stays, but there is no rollback — back it up first.
+
+The docker driver keeps the data of the node on the disk of the machine and does not limit it to `MK_DISK`; the size of the profile is recorded, not enforced. The free space the machine needs is `HOST_MIN_DISK_GB`.
 
 Components may request at most two thirds of the memory of the node. MCP servers add to this ([mcp.md](mcp.md#memory)). With the docker driver the node reports the memory of the machine, not `MK_MEMORY`, but it is a container of `MK_MEMORY` and cannot use more: the budget follows the smaller of the two. 12g holds the stand with all MCP servers on a 16 GB machine; on a 15 GB machine the heaviest server, `docling`, can exhaust the host. If the servers do not fit, `install` exits with code `2` before anything changes. `MK_MEMORY` above the memory of the machine is code `10` before anything installs; the wizard offers no more than the machine has.
 

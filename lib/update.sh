@@ -134,6 +134,16 @@ print_plan() {
   if [[ $POSTGRES_MODE == internal || $KAFKA_MODE == internal || $S3_MODE == internal ]]; then
     printf '\nThe built-in storages keep their data, but there is no rollback: back them up first (R24).\n'
   fi
+  # R38: minikube takes the resources of the profile only when it creates the machine
+  local drift
+  drift=$(profile_drift)
+  if [[ -n $drift ]]; then
+    if ((RESIZE)); then
+      printf '\nThe profile %s: %s — it is recreated with these resources.\n' "$MK_PROFILE" "$drift"
+    else
+      printf '\nThe profile %s: %s — --resize recreates it with these resources.\n' "$MK_PROFILE" "$drift"
+    fi
+  fi
   printf '\n'
 }
 
@@ -182,6 +192,16 @@ cmd_update() {
   step update
   cluster_reachable || die "$E_CHECKS" "cluster $(cluster_label) is not running: start it with install"
   restore_config strict
+  # R38: the profile keeps the resources it was created with; a terminal is asked before the plan, so the plan
+  # shows what the run does. --resize answers yes without a question; --dry-run changes nothing.
+  if ((!DRY_RUN && !RESIZE)); then
+    local drift
+    drift=$(profile_drift)
+    if [[ -n $drift ]]; then
+      RESIZE_ASKED=1
+      if profile_resize_asked "$drift"; then RESIZE=1; fi
+    fi
+  fi
   # R24: a stand with a problem is not updated.
   run_checks || die "$E_CHECKS" "the checks of the stand fail, nothing was changed: $(first_failure)"
   step update
