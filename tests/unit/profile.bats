@@ -103,3 +103,45 @@ profile_json() {
   [ "$status" -eq 2 ]
   [[ $output == *"MK_CPUS=99"* ]]
 }
+
+@test "R38: MK_CPUS against the CPUs Docker sees, not only against nproc" {
+  profile_json 4 12288 61440
+  meminfo_gb 32
+  MK_CPUS=6 MK_MEMORY=20g MK_DISK=80g
+  host_cpus() { echo 6; }
+  stub docker 'echo 4'
+  run profile_resize_check
+  [ "$status" -eq 2 ]
+  [[ $output == *"MK_CPUS=6 is more than Docker sees (4 of 6 CPUs)"* ]]
+  [[ $output == *"sudo systemctl restart docker"* ]]
+  # the CPUs that Docker reports fit
+  MK_CPUS=4
+  run profile_resize_check
+  [ "$status" -eq 0 ]
+}
+
+@test "R38: a MK_CPUS beyond the CPUs of Docker is refused before the profile is stopped" {
+  profile_json 4 12288 61440
+  meminfo_gb 32
+  MK_CPUS=6 MK_MEMORY=20g MK_DISK=80g
+  RESIZE=1
+  host_cpus() { echo 6; }
+  stub docker 'echo 4'
+  run cluster_up
+  [ "$status" -eq 2 ]
+  [[ $output == *"restart Docker"* ]]
+  not_called "minikube stop"
+  not_called "minikube start"
+}
+
+@test "R38: a new profile with more CPUs than Docker sees is refused before the start" {
+  rm -rf "$MINIKUBE_HOME/profiles/stand"
+  meminfo_gb 32
+  MK_CPUS=6 MK_MEMORY=20g MK_DISK=80g
+  host_cpus() { echo 6; }
+  stub docker 'echo 4'
+  run cluster_up
+  [ "$status" -eq 2 ]
+  [[ $output == *"restart Docker"* ]]
+  not_called "minikube start"
+}

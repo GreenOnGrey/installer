@@ -69,13 +69,30 @@ profile_stop_for_resize() {
     die "$E_CLUSTER" "minikube stop failed, see $RUN_DIR/minikube-stop.log"
 }
 
+# mk_cpus_fit — MK_CPUS must fit what minikube can take: the CPUs the Docker daemon reports, not only nproc.
+# A daemon starts with the CPUs of its moment, and vCPUs added to the machine later stay unseen until it
+# restarts; minikube then refuses the profile late with RSRC_INSUFFICIENT_CORES. Without Docker (a first
+# install) nproc decides.
+mk_cpus_fit() {
+  local host ncpu
+  host=$(host_cpus 2>/dev/null || true)
+  ncpu=$(docker_cpus)
+  if [[ -n $host ]] && ((MK_CPUS > host)); then
+    die "$E_USAGE" "MK_CPUS=$MK_CPUS is more than this machine has ($host CPUs)"
+  fi
+  if [[ -n $ncpu ]] && ((MK_CPUS > ncpu)); then
+    if [[ -n $host ]] && ((host > ncpu)); then
+      die "$E_USAGE" "MK_CPUS=$MK_CPUS is more than Docker sees ($ncpu of $host CPUs): restart Docker (sudo systemctl restart docker) and run again"
+    fi
+    die "$E_USAGE" "MK_CPUS=$MK_CPUS is more than the $ncpu CPUs Docker sees: lower it"
+  fi
+}
+
 # profile_resize_check — the resources of the configuration must fit the machine before the profile is
 # stopped: a refusal now changes nothing.
 profile_resize_check() {
   mk_memory_fits || die "$E_USAGE" "MK_MEMORY=$MK_MEMORY is more than the memory of this machine; lower it"
-  local cpus
-  cpus=$(host_cpus 2>/dev/null || true)
-  [[ -z $cpus ]] || ((MK_CPUS <= cpus)) || die "$E_USAGE" "MK_CPUS=$MK_CPUS is more than this machine has ($cpus CPUs)"
+  mk_cpus_fit
 }
 
 # mk <arguments…> — minikube; if the docker group does not apply to this session yet
@@ -123,9 +140,13 @@ cluster_up() {
       warn "the profile $MK_PROFILE keeps its resources ($drift): --resize recreates it with the configuration"
     fi
   fi
+  # A new profile takes the CPUs of this run too: the same check, before minikube is told to create it.
   if cluster_running && [[ $(cluster_k8s_version) == "$K8S_VERSION" ]]; then
     ok "cluster $MK_PROFILE is already running (Kubernetes $K8S_VERSION)"
   else
+    if ! profile_exists; then
+      mk_cpus_fit
+    fi
     if profile_exists; then
       log "starting profile $MK_PROFILE (Kubernetes $K8S_VERSION)"
     else

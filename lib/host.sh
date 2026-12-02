@@ -136,7 +136,7 @@ check_docker_snap() {
 
 check_host() {
   step host
-  local id version arch cpus mem_gb disk
+  local id version arch cpus mem_gb disk ncpu
   [[ -r $OS_RELEASE_FILE ]] || die "$E_HOST" "$OS_RELEASE_FILE not found: $SUPPORTED_OS are supported"
   id=$(os_field ID)
   version=$(os_field VERSION_ID)
@@ -153,6 +153,12 @@ check_host() {
   host_has_sudo || die "$E_HOST" "passwordless sudo is required (check: sudo -n true)"
   cpus=$(host_cpus)
   ((cpus >= HOST_MIN_CPUS)) || die "$E_HOST" "not enough CPUs: $cpus, at least $HOST_MIN_CPUS required"
+  # A daemon that started before the machine got more vCPUs keeps the old count, and minikube would take that
+  # count for the profile: say so before the profile is recreated (R38).
+  ncpu=$(docker_cpus)
+  if [[ -n $ncpu ]] && ((ncpu < cpus)); then
+    warn "Docker sees $ncpu of $cpus CPUs of the machine (a daemon started before vCPUs were added keeps the old count): restart Docker (sudo systemctl restart docker) to let the stand use all of them"
+  fi
   mem_gb=$(($(host_memory_mib) / 1024))
   ((mem_gb >= HOST_MIN_MEMORY_GB)) || die "$E_HOST" "not enough memory: ${mem_gb} GB, at least ${HOST_MIN_MEMORY_GB} GB required"
   # Free disk and the size of the profile matter only before the cluster exists: on a repeated `up` the stand
