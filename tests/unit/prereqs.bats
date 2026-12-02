@@ -322,3 +322,22 @@ setup() {
   not_called "sysctl"
   not_called "tee"
 }
+
+@test "R38: docker_cpus is the count of the daemon, unknown without access to it" {
+  # the stub of docker answers nothing: the count is unknown, and that is not an error
+  run docker_cpus
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  # the group does not apply to this session yet: the count comes through sg
+  docker_ok() { return 1; }
+  stub sg 'echo 4'
+  run docker_cpus
+  [ "$status" -eq 0 ]
+  [ "$output" = 4 ]
+  called "sg docker -c"
+  # no Docker at all: still no error
+  have() { return 1; }
+  run docker_cpus
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+}

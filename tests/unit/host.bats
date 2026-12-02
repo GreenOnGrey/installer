@@ -78,6 +78,13 @@ setup() {
   [[ $output == *"CPUs: 2"* ]]
 }
 
+@test "R38: a Docker daemon that sees fewer CPUs than the machine is named in a warning" {
+  stub docker 'echo 2'
+  run check_host
+  [ "$status" -eq 0 ]
+  [[ $output == *"Docker sees 2 of 4 CPUs"* ]]
+}
+
 @test "R1: not enough disk before the cluster exists: code 10" {
   host_free_disk_gb() { echo 20; }
   run check_host

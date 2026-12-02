@@ -214,6 +214,20 @@ ensure_ip_forward() {
 # docker_ok — this process can use Docker without sudo.
 docker_ok() { docker info >/dev/null 2>&1; }
 
+# docker_cpus — the CPUs the Docker daemon of the machine sees. minikube takes its ceiling from the daemon, not
+# from nproc: a daemon that started before the machine got more vCPUs keeps the old count. Empty when Docker is
+# not usable from this process or does not answer.
+docker_cpus() {
+  local out="" cmd=""
+  if docker_ok; then
+    out=$(docker info --format '{{.NCPU}}' 2>/dev/null || true)
+  elif have docker && have sg; then
+    printf -v cmd '%q ' docker info --format '{{.NCPU}}'
+    out=$(sg docker -c "$cmd" 2>/dev/null || true)
+  fi
+  if [[ $out =~ ^[0-9]+$ ]]; then echo "$out"; fi
+}
+
 # --- kubectl ---
 
 kubectl_minor() {
