@@ -7,8 +7,8 @@ Commands, parameters, exit codes and the JSON result of `./installer`. The defau
 | Command | What it does |
 |---|---|
 | `./installer` | The wizard. It needs a terminal: without one, code `2` and the help. It writes the config file, then runs `install --config` with it ([quickstart.md](quickstart.md)) |
-| `./installer install [--config <file>]` | Installs and deploys. In a terminal it asks for the required values it lacks (see below). A repeated run brings the install to the configuration and keeps data and passwords. `up` is a hidden synonym |
-| `./installer update [<service>] [--to <version>] [--dry-run] [--yes]` | Brings the install to the versions of this release, or one service to a version of its own; asks for missing values in a terminal as `install` does ([update.md](update.md)) |
+| `./installer install [--config <file>] [--resize]` | Installs and deploys. In a terminal it asks for the required values it lacks (see below). A repeated run brings the install to the configuration and keeps data and passwords. `up` is a hidden synonym |
+| `./installer update [<service>] [--to <version>] [--dry-run] [--yes] [--resize]` | Brings the install to the versions of this release, or one service to a version of its own; asks for missing values in a terminal as `install` does ([update.md](update.md)) |
 | `./installer status [--json]` | Cluster, releases, pods, deployed version, pins, checks, requested memory |
 | `./installer creds [--json]` | Addresses, secret names, usernames and passwords of storages, Grafana and MCP servers |
 | `./installer uninstall [--yes]` | Removes what the installer installed. External storages and their data stay. `down` is a hidden synonym |
@@ -23,6 +23,7 @@ Services of `update`: `nabu-asr`, `nabu-core`, `nabu-web`, `hammurapi-core`, `ha
 | `--config <file>` | all | The config file. Without it: `$INSTALLER_CONFIG`, then `/etc/greenongrey/installer.env` if it exists, then `config/local.env` |
 | `--yes` | `update`, `uninstall` | No confirmation; required without a terminal |
 | `--dry-run` | `update` | Shows the plan, changes nothing |
+| `--resize` | `install`, `update` | Recreates the profile of minikube with `MK_CPUS`, `MK_MEMORY` and `MK_DISK` when the profile was created with other resources: the stand stops and starts again, its data stays, there is no rollback ([minikube.md](minikube.md#size-of-the-profile)) |
 | `--to <version>` | `update <service>` | Pins the service: `vX.Y.Z`, or `X.Y.Z` for `mcp-servers` |
 | `--json` | `status`, `creds` | One JSON document |
 | `--verbose` | all | Prints the commands being run |

@@ -5,6 +5,79 @@ profile_exists() {
   [[ -f "${MINIKUBE_HOME:-$HOME/.minikube}/profiles/$MK_PROFILE/config.json" ]]
 }
 
+# profile_config — the file minikube keeps the profile of the stand in.
+profile_config() { echo "${MINIKUBE_HOME:-$HOME/.minikube}/profiles/$MK_PROFILE/config.json"; }
+
+# profile_value <Memory|CPUs|DiskSize> — what the profile was created with, sizes in MiB, empty when the
+# profile or the field is not there. A machine of several nodes keeps the values on its first node.
+profile_value() {
+  local file
+  file=$(profile_config)
+  [[ -f $file ]] || return 0
+  jq -r --arg k "$1" '(.Nodes[0][$k] // .[$k]) // empty' "$file" 2>/dev/null || true
+}
+
+# size_label <mib> — a size of a message: "20g" for whole gigabytes, "1536m" otherwise.
+size_label() {
+  if (($1 % 1024 == 0)); then echo "$(($1 / 1024))g"; else echo "${1}m"; fi
+}
+
+# profile_drift — the resources the profile of minikube was created with that differ from the configuration,
+# as one line: "CPUs 4 → 6, memory 12g → 20g". Empty when they agree, on an existing cluster and when the
+# profile cannot be read (R38): minikube applies the resources only when it creates the machine.
+profile_drift() {
+  target_external && return 0
+  profile_exists || return 0
+  local cpus mem disk want_mem want_disk parts=() out=""
+  cpus=$(profile_value CPUs)
+  mem=$(profile_value Memory)
+  disk=$(profile_value DiskSize)
+  want_mem=$(mk_memory_mib "$MK_MEMORY")
+  want_disk=$(mk_memory_mib "$MK_DISK")
+  if [[ -n $cpus && $cpus != "$MK_CPUS" ]]; then parts+=("CPUs $cpus → $MK_CPUS"); fi
+  if [[ -n $mem && -n $want_mem && $mem -ne $want_mem ]]; then parts+=("memory $(size_label "$mem") → $MK_MEMORY"); fi
+  if [[ -n $disk && -n $want_disk && $disk -ne $want_disk ]]; then parts+=("disk $(size_label "$disk") → $MK_DISK"); fi
+  local p
+  for p in "${parts[@]}"; do out+="${out:+, }$p"; done
+  [[ -n $out ]] && echo "$out"
+  return 0
+}
+
+# profile_resize_asked <drift> — the question of a stand whose profile was created with other resources than
+# the configuration (R38). The profile is recreated, the stand stops and starts again with the resources of
+# the configuration, and the data of the stand stays: it lives in the directory of the profile on the host.
+# Without a terminal the answer is no; --resize says yes without a question.
+profile_resize_asked() {
+  interactive || return 1
+  local answer=""
+  {
+    printf '\nThe profile %s was created with other resources: %s.\n' "$MK_PROFILE" "$1"
+    printf 'The stand stops and starts again with the resources of the configuration. Its data stays, and\n'
+    printf 'there is no rollback: back it up first (docs/resources.md).\n'
+    printf 'Apply the resources of the configuration now? [y/N] '
+  } >&2
+  read -r answer || true
+  [[ $answer == y || $answer == Y || $answer == yes ]]
+}
+
+# profile_stop_for_resize — stops the profile before a start with other resources: minikube takes the CPUs,
+# the memory and the disk only when it creates the machine, and a stopped profile starts with the flags of
+# this run. The directory of the profile stays on the host, so the data of the stand comes back.
+profile_stop_for_resize() {
+  log "stopping the profile $MK_PROFILE to recreate it with the resources of the configuration"
+  mk stop -p "$MK_PROFILE" >"$RUN_DIR/minikube-stop.log" 2>&1 ||
+    die "$E_CLUSTER" "minikube stop failed, see $RUN_DIR/minikube-stop.log"
+}
+
+# profile_resize_check — the resources of the configuration must fit the machine before the profile is
+# stopped: a refusal now changes nothing.
+profile_resize_check() {
+  mk_memory_fits || die "$E_USAGE" "MK_MEMORY=$MK_MEMORY is more than the memory of this machine; lower it"
+  local cpus
+  cpus=$(host_cpus 2>/dev/null || true)
+  [[ -z $cpus ]] || ((MK_CPUS <= cpus)) || die "$E_USAGE" "MK_CPUS=$MK_CPUS is more than this machine has ($cpus CPUs)"
+}
+
 # mk <arguments…> — minikube; if the docker group does not apply to this session yet
 # (a first install), the command runs through `sg docker`.
 mk() {
@@ -40,6 +113,16 @@ cluster_k8s_version() {
 
 cluster_up() {
   step cluster
+  local drift
+  drift=$(profile_drift)
+  if [[ -n $drift ]]; then
+    if ((${RESIZE:-0})) || { ((${RESIZE_ASKED:-0} == 0)) && profile_resize_asked "$drift"; }; then
+      profile_resize_check
+      profile_stop_for_resize
+    else
+      warn "the profile $MK_PROFILE keeps its resources ($drift): --resize recreates it with the configuration"
+    fi
+  fi
   if cluster_running && [[ $(cluster_k8s_version) == "$K8S_VERSION" ]]; then
     ok "cluster $MK_PROFILE is already running (Kubernetes $K8S_VERSION)"
   else

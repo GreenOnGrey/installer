@@ -64,6 +64,8 @@ Flags:
                    when none of them exists)
   --yes            uninstall, update: do not ask for confirmation; required without a terminal
   --dry-run        update: show the versions it would change, change nothing
+  --resize         install, update: recreate the profile of minikube with the CPUs, memory and disk of the
+                   configuration when they differ; the stand stops and starts again, its data stays
   --json           status, creds: print JSON
   --verbose        print the commands being run
   --no-color       disable color (automatic when the output is not a terminal)
@@ -79,7 +81,7 @@ usage_error() {
   exit "$E_USAGE"
 }
 
-COMMAND="" CONFIG_FILE="" ASSUME_YES=0 JSON=0
+COMMAND="" CONFIG_FILE="" ASSUME_YES=0 JSON=0 RESIZE=0 RESIZE_ASKED=0
 # The environment of the user, before the configuration is loaded: the wizard hands it on to install.
 ORIG_ENV_NAMES=$(compgen -e | tr '\n' ' ')
 SYSTEM_CONFIG=${SYSTEM_CONFIG:-/etc/greenongrey/installer.env}
@@ -117,6 +119,7 @@ parse_args() {
         ;;
       --to=*) UPDATE_TO=${1#--to=} ;;
       --dry-run) DRY_RUN=1 ;;
+      --resize) RESIZE=1 ;;
       --config)
         [[ $# -ge 2 ]] || usage_error "--config needs a file path"
         CONFIG_FILE=$2
@@ -144,6 +147,7 @@ parse_args() {
   [[ $ASSUME_YES == 1 && $COMMAND != uninstall && $COMMAND != update ]] && usage_error "--yes is only valid for uninstall and update"
   [[ ($DRY_RUN == 1 || -n $UPDATE_TO) && $COMMAND != update ]] && usage_error "--dry-run and --to are only valid for update"
   [[ $JSON == 1 && $COMMAND != status && $COMMAND != creds ]] && usage_error "--json is only valid for status and creds"
+  [[ $RESIZE == 1 && $COMMAND != install && $COMMAND != update ]] && usage_error "--resize is only valid for install and update"
   if [[ $COMMAND == wizard ]]; then
     # The wizard writes the file, so it may not exist yet; a new install gets the system file.
     CONFIG_FILE=${CONFIG_FILE:-${INSTALLER_CONFIG:-}}
