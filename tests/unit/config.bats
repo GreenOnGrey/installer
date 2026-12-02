@@ -35,6 +35,16 @@ setup() {
   [ "$NABU_CHART_VERSION" = "9.9.9" ]
 }
 
+@test "R17, R25: the charts of the release set install on a stand with TLS on a load balancer" {
+  # FTR.INFRA.INST-0001 R25, decision 62: the set names published charts of the release line; a chart below
+  # TLS_EXTERNAL_CHART_MIN stops every install of a two-product stand with TLS on a load balancer with code 2,
+  # and no version may be pinned in the file of the machine to work around it (R11)
+  local chart
+  for chart in "$NABU_CHART_VERSION" "$HAMMURAPI_CHART_VERSION"; do
+    [ "$(printf '%s\n%s\n' "$TLS_EXTERNAL_CHART_MIN" "$chart" | sort -V | head -1)" = "$TLS_EXTERNAL_CHART_MIN" ]
+  done
+}
+
 @test "SEC-03: a path to a password file (*_FILE) in local.env is allowed" {
   printf 'POSTGRES_PASSWORD_FILE=/secure/pg\n' >"$BATS_TEST_TMPDIR/local.env"
   run load_config "$ROOT" "$BATS_TEST_TMPDIR/local.env"
