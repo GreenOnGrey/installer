@@ -54,6 +54,8 @@ profile_json() {
   meminfo_gb 32
   MK_CPUS=6 MK_MEMORY=20g MK_DISK=80g
   RESIZE=1
+  # the machine of the test has the CPUs of the configuration, whatever the runner has
+  host_cpus() { echo 8; }
   # the cluster is stopped after the resize: the start of cluster_up takes the flags of this run
   cluster_running() { return 1; }
   registry_mirrors() { :; }
