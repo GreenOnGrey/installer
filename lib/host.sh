@@ -153,8 +153,8 @@ check_host() {
   host_has_sudo || die "$E_HOST" "passwordless sudo is required (check: sudo -n true)"
   cpus=$(host_cpus)
   ((cpus >= HOST_MIN_CPUS)) || die "$E_HOST" "not enough CPUs: $cpus, at least $HOST_MIN_CPUS required"
-  # A daemon that started before the machine got more vCPUs keeps the old count, and minikube would take that
-  # count for the profile: say so before the profile is recreated (R38).
+  # A daemon that started before the machine got more vCPUs keeps the old count: say so before a profile is
+  # created or resized (R38).
   ncpu=$(docker_cpus)
   if [[ -n $ncpu ]] && ((ncpu < cpus)); then
     warn "Docker sees $ncpu of $cpus CPUs of the machine (a daemon started before vCPUs were added keeps the old count): restart Docker (sudo systemctl restart docker) to let the stand use all of them"
@@ -162,7 +162,7 @@ check_host() {
   mem_gb=$(($(host_memory_mib) / 1024))
   ((mem_gb >= HOST_MIN_MEMORY_GB)) || die "$E_HOST" "not enough memory: ${mem_gb} GB, at least ${HOST_MIN_MEMORY_GB} GB required"
   # Free disk and the size of the profile matter only before the cluster exists: on a repeated `up` the stand
-  # already takes that space, and MK_MEMORY applies only when the profile is created.
+  # already takes that space, and an explicit resize checks MK_MEMORY before changing the profile.
   if ! profile_exists; then
     # minikube refuses a profile larger than the machine, but only after Docker and the tools are installed.
     mk_memory_fits ||

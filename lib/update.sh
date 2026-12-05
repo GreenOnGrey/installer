@@ -134,14 +134,14 @@ print_plan() {
   if [[ $POSTGRES_MODE == internal || $KAFKA_MODE == internal || $S3_MODE == internal ]]; then
     printf '\nThe built-in storages keep their data, but there is no rollback: back them up first (R24).\n'
   fi
-  # R38: minikube takes the resources of the profile only when it creates the machine
+  # R38: CPU and memory limits change in the existing docker container; its disk size is left alone.
   local drift
   drift=$(profile_drift)
   if [[ -n $drift ]]; then
     if ((RESIZE)); then
-      printf '\nThe profile %s: %s — it is recreated with these resources.\n' "$MK_PROFILE" "$drift"
+      printf '\nThe profile %s: %s — its CPU and memory are resized without recreating it.\n' "$MK_PROFILE" "$drift"
     else
-      printf '\nThe profile %s: %s — --resize recreates it with these resources.\n' "$MK_PROFILE" "$drift"
+      printf '\nThe profile %s: %s — --resize applies the configured CPU and memory.\n' "$MK_PROFILE" "$drift"
     fi
   fi
   printf '\n'

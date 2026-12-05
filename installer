@@ -64,8 +64,8 @@ Flags:
                    when none of them exists)
   --yes            uninstall, update: do not ask for confirmation; required without a terminal
   --dry-run        update: show the versions it would change, change nothing
-  --resize         install, update: recreate the profile of minikube with the CPUs, memory and disk of the
-                   configuration when they differ; the stand stops and starts again, its data stays
+  --resize         install, update: apply the configured CPUs and memory to the existing minikube profile
+                   when they differ; the stand stops and starts again, its container and data stay
   --json           status, creds: print JSON
   --verbose        print the commands being run
   --no-color       disable color (automatic when the output is not a terminal)

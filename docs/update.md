@@ -25,7 +25,7 @@ A failed service stops the update. Nothing is rolled back. The JSON result lists
 
 ## Resources of the profile
 
-`MK_CPUS`, `MK_MEMORY` and `MK_DISK` of the config file apply when the profile of minikube is created. When the profile was created with other resources, the plan names the difference and `update` asks whether to recreate the profile with the resources of the configuration: the stand stops and starts again, its data stays, and there is no rollback — back it up first ([minikube.md](minikube.md#size-of-the-profile)). `--resize` answers yes without a question; without a terminal and without `--resize` the profile keeps its resources and the checks show a warning. The same question is asked by `install`.
+When the profile has other resources than the configuration, the plan names the difference and `update` asks whether to apply the configured CPU and memory: the stand stops and starts again, while its existing container, profile directory and data stay ([minikube.md](minikube.md#size-of-the-profile)). `--resize` answers yes without a question; without a terminal and without `--resize` the profile keeps its resources and the checks show a warning. The same question is asked by `install`. The recorded `MK_DISK` is not changed by a resize. Back up first: a failure after the restart is not rolled back automatically.
 
 ## One service
 

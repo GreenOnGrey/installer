@@ -433,7 +433,7 @@ mcp_budget() {
       "$(gib $((need - limit)))" "$want_gib"
     return
   fi
-  printf 'MCP servers lack %s GiB of memory: MK_MEMORY=%sg is needed (now %s). The minikube profile has to be recreated: ./installer down, then up\n' \
+  printf 'MCP servers lack %s GiB of memory: MK_MEMORY=%sg is needed (now %s). Set it in the configuration, then run ./installer update --resize --yes\n' \
     "$(gib $((need - limit)))" "$want_gib" "$MK_MEMORY"
 }
 

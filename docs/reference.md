@@ -23,7 +23,7 @@ Services of `update`: `nabu-asr`, `nabu-core`, `nabu-web`, `hammurapi-core`, `ha
 | `--config <file>` | all | The config file. Without it: `$INSTALLER_CONFIG`, then `/etc/greenongrey/installer.env` if it exists, then `config/local.env` |
 | `--yes` | `update`, `uninstall` | No confirmation; required without a terminal |
 | `--dry-run` | `update` | Shows the plan, changes nothing |
-| `--resize` | `install`, `update` | Recreates the profile of minikube with `MK_CPUS`, `MK_MEMORY` and `MK_DISK` when the profile was created with other resources: the stand stops and starts again, its data stays, there is no rollback ([minikube.md](minikube.md#size-of-the-profile)) |
+| `--resize` | `install`, `update` | Applies `MK_CPUS` and `MK_MEMORY` to the existing minikube docker container and synchronizes its profile without deleting data: the stand stops and starts again; `MK_DISK` stays unchanged ([minikube.md](minikube.md#size-of-the-profile)) |
 | `--to <version>` | `update <service>` | Pins the service: `vX.Y.Z`, or `X.Y.Z` for `mcp-servers` |
 | `--json` | `status`, `creds` | One JSON document |
 | `--verbose` | all | Prints the commands being run |
@@ -42,8 +42,8 @@ The versions of [`config/versions.env`](../config/versions.env) never go in the 
 | `INSTALL_TARGET` | `minikube` | `minikube`: this machine. `external`: an existing cluster ([external-kubernetes.md](external-kubernetes.md)) |
 | `KUBE_CONTEXT` | empty | The kubeconfig context of `external`; required there. Empty on minikube: the context of the profile |
 | `MK_PROFILE` | `greenongrey` | The minikube profile |
-| `MK_CPUS` | `3` | CPUs of the profile, applied when it is created |
-| `MK_MEMORY` | `12g` | Memory of the profile (`g` or `m`), applied when it is created |
+| `MK_CPUS` | `3` | CPUs of the profile, applied when it is created or with `--resize` |
+| `MK_MEMORY` | `12g` | Memory of the profile (`g` or `m`), applied when it is created or with `--resize` |
 | `MK_DISK` | `60g` | Disk of the profile, applied when it is created |
 | `HOST_MIN_CPUS` | `4` | Machine minimum checked before installing |
 | `HOST_MIN_MEMORY_GB` | `15` | Machine minimum, GB |
