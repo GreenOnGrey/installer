@@ -24,7 +24,7 @@ size_label() {
 
 # profile_drift — the resources the profile of minikube was created with that differ from the configuration,
 # as one line: "CPUs 4 → 6, memory 12g → 20g". Empty when they agree, on an existing cluster and when the
-# profile cannot be read (R38): minikube applies the resources only when it creates the machine.
+# profile cannot be read (R38).
 profile_drift() {
   target_external && return 0
   profile_exists || return 0
@@ -43,30 +43,111 @@ profile_drift() {
   return 0
 }
 
-# profile_resize_asked <drift> — the question of a stand whose profile was created with other resources than
-# the configuration (R38). The profile is recreated, the stand stops and starts again with the resources of
-# the configuration, and the data of the stand stays: it lives in the directory of the profile on the host.
-# Without a terminal the answer is no; --resize says yes without a question.
+# profile_resize_asked <drift> — the question of a stand whose profile has other resources than the
+# configuration (R38). CPU and memory limits change in place; the stand stops and starts again, and its data
+# stays in the directory of the profile on the host. Without a terminal the answer is no; --resize says yes.
 profile_resize_asked() {
   interactive || return 1
   local answer=""
   {
     printf '\nThe profile %s was created with other resources: %s.\n' "$MK_PROFILE" "$1"
-    printf 'The stand stops and starts again with the resources of the configuration. Its data stays, and\n'
-    printf 'there is no rollback: back it up first (docs/resources.md).\n'
+    printf 'The stand stops and starts again with the resources of the configuration. Its data stays. A failure\n'
+    printf 'before the restart is rolled back; a later one is not: back up first (docs/resources.md).\n'
     printf 'Apply the resources of the configuration now? [y/N] '
   } >&2
   read -r answer || true
   [[ $answer == y || $answer == Y || $answer == yes ]]
 }
 
-# profile_stop_for_resize — stops the profile before a start with other resources: minikube takes the CPUs,
-# the memory and the disk only when it creates the machine, and a stopped profile starts with the flags of
-# this run. The directory of the profile stays on the host, so the data of the stand comes back.
-profile_stop_for_resize() {
-  log "stopping the profile $MK_PROFILE to recreate it with the resources of the configuration"
+# docker_profile <arguments…> — Docker for the node container, through the group docker when this session
+# does not have it yet, exactly as mk does for minikube.
+docker_profile() {
+  if docker_ok; then
+    docker "$@"
+  else
+    local cmd
+    printf -v cmd '%q ' docker "$@"
+    sg docker -c "$cmd"
+  fi
+}
+
+# profile_resize_actual — the actual container limits as memory bytes and nano CPUs, not the profile's JSON.
+profile_resize_actual() {
+  local actual memory nano
+  actual=$(docker_profile inspect --format '{{.HostConfig.Memory}} {{.HostConfig.NanoCpus}}' "$MK_PROFILE" \
+    2>"$RUN_DIR/minikube-resize-inspect.log") || return 1
+  read -r memory nano <<<"$actual"
+  [[ $memory =~ ^[0-9]+$ && $nano =~ ^[0-9]+$ ]] || return 1
+  printf '%s %s\n' "$memory" "$nano"
+}
+
+# profile_resize_restore <old memory bytes> <old nano CPUs> — after a failed resize put the actual old
+# container limits back and start the unchanged profile. The original error remains the result of the run.
+profile_resize_restore() {
+  local mem=$1 nano=$2 cpus
+  cpus=$(jq -n --argjson nano "$nano" '$nano / 1000000000') ||
+    { warn "failed to restore the old CPU limit of profile $MK_PROFILE"; return; }
+  docker_profile update --cpus="$cpus" --memory="$mem" --memory-swap="$mem" "$MK_PROFILE" \
+    >>"$RUN_DIR/minikube-resize-rollback.log" 2>&1 ||
+    warn "failed to restore the old container limits, see $RUN_DIR/minikube-resize-rollback.log"
+  mk start -p "$MK_PROFILE" --driver=docker --interactive=false \
+    >>"$RUN_DIR/minikube-resize-rollback.log" 2>&1 ||
+    warn "failed to restart the profile $MK_PROFILE after the failed resize, see $RUN_DIR/minikube-resize-rollback.log"
+}
+
+# profile_resize_verify — the limits Docker actually applied, not only the requested configuration.
+profile_resize_verify() {
+  local actual memory nano want_mem
+  want_mem=$(mk_memory_mib "$MK_MEMORY")
+  actual=$(profile_resize_actual) || return 1
+  read -r memory nano <<<"$actual"
+  [[ $memory == "$((want_mem * 1024 * 1024))" && $nano == "$((MK_CPUS * 1000000000))" ]]
+}
+
+# profile_config_resize — synchronize only CPU and memory, atomically and without dropping the other fields
+# minikube keeps in its profile. The recorded disk size is not a limit of the docker driver and is left alone.
+profile_config_resize() {
+  local file tmp want_mem
+  file=$(profile_config)
+  want_mem=$(mk_memory_mib "$MK_MEMORY")
+  tmp=$(mktemp "$file.tmp.XXXXXX") || return 1
+  if ! jq --argjson cpus "$MK_CPUS" --argjson memory "$want_mem" '
+    if (.Nodes | type) == "array" and (.Nodes | length) > 0 then
+      .Nodes[0].CPUs = $cpus | .Nodes[0].Memory = $memory
+    else
+      .CPUs = $cpus | .Memory = $memory
+    end
+  ' "$file" >"$tmp"; then
+    rm -f "$tmp"
+    return 1
+  fi
+  chmod --reference="$file" "$tmp" || { rm -f "$tmp"; return 1; }
+  mv "$tmp" "$file"
+}
+
+# profile_resize — minikube ignores --cpus/--memory for an existing container. Change that container in
+# place, verify the result, then update its profile before the ordinary cluster_up starts it again.
+profile_resize() {
+  local old_mem old_nano actual
+  actual=$(profile_resize_actual) ||
+    die "$E_CLUSTER" "cannot read the actual CPU and memory limits of profile $MK_PROFILE"
+  read -r old_mem old_nano <<<"$actual"
+  log "stopping the profile $MK_PROFILE to apply $MK_CPUS CPU and $MK_MEMORY without recreating it"
   mk stop -p "$MK_PROFILE" >"$RUN_DIR/minikube-stop.log" 2>&1 ||
     die "$E_CLUSTER" "minikube stop failed, see $RUN_DIR/minikube-stop.log"
+  if ! docker_profile update --cpus="$MK_CPUS" --memory="$MK_MEMORY" --memory-swap="$MK_MEMORY" "$MK_PROFILE" \
+    >"$RUN_DIR/minikube-resize.log" 2>&1; then
+    profile_resize_restore "$old_mem" "$old_nano"
+    die "$E_CLUSTER" "docker update failed, see $RUN_DIR/minikube-resize.log"
+  fi
+  if ! profile_resize_verify; then
+    profile_resize_restore "$old_mem" "$old_nano"
+    die "$E_CLUSTER" "Docker did not apply $MK_CPUS CPU and $MK_MEMORY to profile $MK_PROFILE"
+  fi
+  if ! profile_config_resize; then
+    profile_resize_restore "$old_mem" "$old_nano"
+    die "$E_CLUSTER" "failed to update $(profile_config) after resizing the container"
+  fi
 }
 
 # mk_cpus_fit — MK_CPUS must fit what minikube can take: the CPUs the Docker daemon reports, not only nproc.
@@ -135,9 +216,9 @@ cluster_up() {
   if [[ -n $drift ]]; then
     if ((${RESIZE:-0})) || { ((${RESIZE_ASKED:-0} == 0)) && profile_resize_asked "$drift"; }; then
       profile_resize_check
-      profile_stop_for_resize
+      profile_resize
     else
-      warn "the profile $MK_PROFILE keeps its resources ($drift): --resize recreates it with the configuration"
+      warn "the profile $MK_PROFILE keeps its resources ($drift): --resize applies the CPU and memory of the configuration"
     fi
   fi
   # A new profile takes the CPUs of this run too: the same check, before minikube is told to create it.

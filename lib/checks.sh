@@ -456,14 +456,14 @@ cluster_allocatable_memory() {
   echo "$total"
 }
 
-# check_profile — the profile of minikube was created with other resources than the configuration (R38):
-# minikube applies them only when it creates the machine, so the node keeps its size until a resize.
+# check_profile — the profile of minikube has other resources than the configuration (R38): CPU and memory
+# keep their applied limits until a resize; the recorded disk size can differ without limiting Docker.
 check_profile() {
   target_external && return 0
   local drift
   drift=$(profile_drift)
   [[ -n $drift ]] || return 0
-  record profile warn "the profile $MK_PROFILE: $drift — --resize recreates it with the configuration"
+  record profile warn "the profile $MK_PROFILE: $drift — --resize applies the configured CPU and memory"
 }
 
 # collect_resources — total memory requests and containers without requests or limits.
@@ -491,7 +491,7 @@ check_resources() {
   MEM_ALLOCATABLE=$(cluster_allocatable_memory)
   # On minikube the node runs in a container of MK_MEMORY: the memory it reports is the memory of the machine,
   # but the container cannot use more than the profile. The budget follows the smaller of the two — and the
-  # profile keeps the size it was created with (R38), so the configuration of this run is only the fallback.
+  # profile keeps its applied size until an explicit resize (R38), so the configuration is only the fallback.
   if ! target_external; then
     limit=$(mk_memory_limit)
     local applied

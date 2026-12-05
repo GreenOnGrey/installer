@@ -28,7 +28,7 @@ The servers reach the internet and, besides it, the networks of `MCP_EGRESS_ALLO
 
 ## Memory
 
-Before the deploy, `install` checks the memory budget (two thirds of the node memory, like the `resources` check). If the servers do not fit, it exits with code 2 before anything changes and says which `MK_MEMORY` is needed; on an existing cluster, how much memory is missing. The minikube profile with new memory is created anew (`uninstall`, then `install`).
+Before the deploy, `install` checks the memory budget (two thirds of the node memory, like the `resources` check). If the servers do not fit, it exits with code 2 before anything changes and says which `MK_MEMORY` is needed; on an existing cluster, how much memory is missing. Set that value in the configuration and run `./installer update --resize --yes` to apply it to the existing minikube profile without deleting its data.
 
 On minikube the node is a container of `MK_MEMORY`: it reports the memory of the machine, but it cannot use more than the profile, so the budget follows the smaller of the two. Requests are small, the limits are overcommitted, and the actual usage can reach them: `docling` is the heaviest server (limit about 5 GiB). 12g holds the stand with all servers on a 16 GB machine; on a 15 GB machine the stand with `docling` can exhaust the host — turn it off or add memory. When the node is under pressure the `resources` check fails and names `MemoryPressure`/`PIDPressure`/`DiskPressure`, because a node without memory cannot start the probes, hooks and liveness execs.
 

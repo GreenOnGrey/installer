@@ -49,14 +49,17 @@ profile_json() {
   [ -z "$output" ]
 }
 
-@test "R38: update --resize stops the profile and starts it with the resources of the configuration" {
+@test "R38: update --resize changes the existing container and synchronizes its profile" {
   profile_json 4 12288 61440
   meminfo_gb 32
   MK_CPUS=6 MK_MEMORY=20g MK_DISK=80g
   RESIZE=1
-  # the machine of the test has the CPUs of the configuration, whatever the runner has
   host_cpus() { echo 8; }
-  # the cluster is stopped after the resize: the start of cluster_up takes the flags of this run
+  stub docker 'case "$1" in
+    info) echo 8 ;;
+    inspect)
+      if [[ $(grep -c "docker inspect" "$CALLS") -eq 1 ]]; then echo "12884901888 4000000000"; else echo "21474836480 6000000000"; fi ;;
+  esac'
   cluster_running() { return 1; }
   registry_mirrors() { :; }
   kubelet_gc() { :; }
@@ -66,9 +69,100 @@ profile_json() {
   run cluster_up
   [ "$status" -eq 0 ] || { echo "$output"; false; }
   called "minikube stop -p stand"
+  called "docker update --cpus=6 --memory=20g --memory-swap=20g stand"
+  called "docker inspect --format {{.HostConfig.Memory}} {{.HostConfig.NanoCpus}} stand"
   called "minikube start -p stand --driver=docker --kubernetes-version=$K8S_VERSION --cpus=6 --memory=20g --disk-size=80g"
-  # the stop comes first: minikube takes the resources only when it creates the machine
-  [ "$(grep -n 'minikube stop' "$CALLS" | cut -d: -f1)" -lt "$(grep -n 'minikube start' "$CALLS" | cut -d: -f1)" ]
+  not_called "minikube delete"
+  [ "$(jq -r '.CPUs' "$MINIKUBE_HOME/profiles/stand/config.json")" = 6 ]
+  [ "$(jq -r '.Memory' "$MINIKUBE_HOME/profiles/stand/config.json")" = 20480 ]
+  [ "$(jq -r '.DiskSize' "$MINIKUBE_HOME/profiles/stand/config.json")" = 61440 ]
+  local stop_line update_line start_line
+  stop_line=$(grep -n 'minikube stop' "$CALLS" | cut -d: -f1)
+  update_line=$(grep -n 'docker update' "$CALLS" | cut -d: -f1)
+  start_line=$(grep -n 'minikube start' "$CALLS" | cut -d: -f1)
+  [ "$stop_line" -lt "$update_line" ]
+  [ "$update_line" -lt "$start_line" ]
+}
+
+@test "R38: resize also shrinks resources and preserves the other fields of a node profile" {
+  printf '{"Name":"stand","Driver":"docker","DiskSize":61440,"Nodes":[{"Name":"stand","CPUs":6,"Memory":20480,"DiskSize":61440,"Keep":"yes"}]}\n' \
+    >"$MINIKUBE_HOME/profiles/stand/config.json"
+  MK_CPUS=3 MK_MEMORY=8g
+  stub docker 'case "$1" in
+    inspect)
+      if [[ $(grep -c "docker inspect" "$CALLS") -eq 1 ]]; then echo "21474836480 6000000000"; else echo "8589934592 3000000000"; fi ;;
+  esac'
+  run profile_resize
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  called "docker update --cpus=3 --memory=8g --memory-swap=8g stand"
+  not_called "minikube delete"
+  [ "$(jq -r '.Nodes[0].CPUs' "$MINIKUBE_HOME/profiles/stand/config.json")" = 3 ]
+  [ "$(jq -r '.Nodes[0].Memory' "$MINIKUBE_HOME/profiles/stand/config.json")" = 8192 ]
+  [ "$(jq -r '.Nodes[0].DiskSize' "$MINIKUBE_HOME/profiles/stand/config.json")" = 61440 ]
+  [ "$(jq -r '.Nodes[0].Keep' "$MINIKUBE_HOME/profiles/stand/config.json")" = yes ]
+  [ "$(jq -r '.DiskSize' "$MINIKUBE_HOME/profiles/stand/config.json")" = 61440 ]
+  run compgen -G "$MINIKUBE_HOME/profiles/stand/config.json.tmp.*"
+  [ "$status" -eq 1 ]
+}
+
+@test "R38: a failed docker update restores the actual old limits, not different values from JSON" {
+  profile_json 4 12288 61440
+  cp "$MINIKUBE_HOME/profiles/stand/config.json" "$BATS_TEST_TMPDIR/config-before.json"
+  MK_CPUS=6 MK_MEMORY=20g
+  stub docker 'case "$1" in
+    update) [[ $* == *--cpus=0* ]] || exit 1 ;;
+    inspect) echo "12884901888 0" ;;
+  esac'
+  run profile_resize
+  [ "$status" -eq 12 ]
+  [[ $output == *"docker update failed"* ]]
+  called "docker update --cpus=0 --memory=12884901888 --memory-swap=12884901888 stand"
+  called "minikube start -p stand --driver=docker --interactive=false"
+  not_called "minikube delete"
+  cmp "$MINIKUBE_HOME/profiles/stand/config.json" "$BATS_TEST_TMPDIR/config-before.json"
+}
+
+@test "R38: a limit that Docker did not apply is an error, not a successful resize" {
+  profile_json 4 12288 61440
+  cp "$MINIKUBE_HOME/profiles/stand/config.json" "$BATS_TEST_TMPDIR/config-before.json"
+  MK_CPUS=6 MK_MEMORY=20g
+  stub docker 'case "$1" in
+    inspect) echo "12884901888 4000000000" ;;
+  esac'
+  run profile_resize
+  [ "$status" -eq 12 ]
+  [[ $output == *"Docker did not apply 6 CPU and 20g"* ]]
+  called "docker update --cpus=4 --memory=12884901888 --memory-swap=12884901888 stand"
+  called "minikube start -p stand --driver=docker --interactive=false"
+  cmp "$MINIKUBE_HOME/profiles/stand/config.json" "$BATS_TEST_TMPDIR/config-before.json"
+}
+
+@test "R38: an invalid profile is not replaced and its temporary file is removed" {
+  printf '{invalid\n' >"$MINIKUBE_HOME/profiles/stand/config.json"
+  cp "$MINIKUBE_HOME/profiles/stand/config.json" "$BATS_TEST_TMPDIR/config-before.json"
+  MK_CPUS=6 MK_MEMORY=20g
+  run profile_config_resize
+  [ "$status" -eq 1 ]
+  cmp "$MINIKUBE_HOME/profiles/stand/config.json" "$BATS_TEST_TMPDIR/config-before.json"
+  run compgen -G "$MINIKUBE_HOME/profiles/stand/config.json.tmp.*"
+  [ "$status" -eq 1 ]
+}
+
+@test "R38: a failed profile update rolls the container back and leaves the original JSON" {
+  profile_json 4 12288 61440
+  cp "$MINIKUBE_HOME/profiles/stand/config.json" "$BATS_TEST_TMPDIR/config-before.json"
+  MK_CPUS=6 MK_MEMORY=20g
+  stub docker 'case "$1" in
+    inspect)
+      if [[ $(grep -c "docker inspect" "$CALLS") -eq 1 ]]; then echo "12884901888 4000000000"; else echo "21474836480 6000000000"; fi ;;
+  esac'
+  profile_config_resize() { return 1; }
+  run profile_resize
+  [ "$status" -eq 12 ]
+  [[ $output == *"failed to update"* ]]
+  called "docker update --cpus=4 --memory=12884901888 --memory-swap=12884901888 stand"
+  called "minikube start -p stand --driver=docker --interactive=false"
+  cmp "$MINIKUBE_HOME/profiles/stand/config.json" "$BATS_TEST_TMPDIR/config-before.json"
 }
 
 @test "R38: without --resize the running profile stays as it is, and the message names the flag" {
