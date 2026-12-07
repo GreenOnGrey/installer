@@ -26,7 +26,7 @@ profile_json() {
   [ "$output" = "CPUs 4 → 6, memory 12g → 20g, disk 60g → 80g" ]
 }
 
-@test "R38: equal resources are no drift; a machine of several nodes keeps them on the first node" {
+@test "R38: equal resources are no drift; a profile of another layout keeps them on its first node" {
   profile_json 6 20480 81920
   MK_CPUS=6 MK_MEMORY=20g MK_DISK=80g
   run profile_drift
@@ -85,7 +85,7 @@ profile_json() {
 }
 
 @test "R38: resize also shrinks resources and preserves the other fields of a node profile" {
-  printf '{"Name":"stand","Driver":"docker","DiskSize":61440,"Nodes":[{"Name":"stand","CPUs":6,"Memory":20480,"DiskSize":61440,"Keep":"yes"}]}\n' \
+  printf '{"Name":"stand","Driver":"docker","CPUs":6,"Memory":20480,"DiskSize":61440,"Nodes":[{"Name":"stand","IP":"192.168.49.2","Port":8443,"KubernetesVersion":"v1.34.1","ControlPlane":true,"Worker":false}]}\n' \
     >"$MINIKUBE_HOME/profiles/stand/config.json"
   MK_CPUS=3 MK_MEMORY=8g
   stub docker 'case "$1" in
@@ -96,13 +96,41 @@ profile_json() {
   [ "$status" -eq 0 ] || { echo "$output"; false; }
   called "docker update --cpus=3 --memory=8g --memory-swap=8g stand"
   not_called "minikube delete"
-  [ "$(jq -r '.Nodes[0].CPUs' "$MINIKUBE_HOME/profiles/stand/config.json")" = 3 ]
-  [ "$(jq -r '.Nodes[0].Memory' "$MINIKUBE_HOME/profiles/stand/config.json")" = 8192 ]
-  [ "$(jq -r '.Nodes[0].DiskSize' "$MINIKUBE_HOME/profiles/stand/config.json")" = 61440 ]
-  [ "$(jq -r '.Nodes[0].Keep' "$MINIKUBE_HOME/profiles/stand/config.json")" = yes ]
+  [ "$(jq -r '.CPUs' "$MINIKUBE_HOME/profiles/stand/config.json")" = 3 ]
+  [ "$(jq -r '.Memory' "$MINIKUBE_HOME/profiles/stand/config.json")" = 8192 ]
   [ "$(jq -r '.DiskSize' "$MINIKUBE_HOME/profiles/stand/config.json")" = 61440 ]
+  [ "$(jq -c '.Nodes[0]' "$MINIKUBE_HOME/profiles/stand/config.json")" = '{"Name":"stand","IP":"192.168.49.2","Port":8443,"KubernetesVersion":"v1.34.1","ControlPlane":true,"Worker":false}' ]
   run compgen -G "$MINIKUBE_HOME/profiles/stand/config.json.tmp.*"
   [ "$status" -eq 1 ]
+}
+
+@test "R38: the resized profile of minikube v1.39 no longer reports a drift" {
+  # minikube keeps the resources at the top level of its profile, and a node has no such fields (#215)
+  profile_json 4 12288 61440
+  MK_CPUS=6 MK_MEMORY=20g MK_DISK=60g
+  stub docker 'case "$1" in
+    inspect)
+      if [[ $(grep -c "docker inspect" "$CALLS") -eq 1 ]]; then echo "12884901888 4000000000"; else echo "21474836480 6000000000"; fi ;;
+  esac'
+  run profile_resize
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$(jq -r '.CPUs' "$MINIKUBE_HOME/profiles/stand/config.json")" = 6 ]
+  [ "$(jq -r '.Memory' "$MINIKUBE_HOME/profiles/stand/config.json")" = 20480 ]
+  run profile_drift
+  [ -z "$output" ]
+}
+
+@test "R38: the top level of the profile wins over a stale resource of its first node" {
+  printf '{"CPUs":6,"Memory":20480,"DiskSize":61440,"Nodes":[{"Name":"stand","CPUs":4,"Memory":12288}]}\n' \
+    >"$MINIKUBE_HOME/profiles/stand/config.json"
+  MK_CPUS=6 MK_MEMORY=20g MK_DISK=60g
+  run profile_drift
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  run profile_value CPUs
+  [ "$output" = 6 ]
+  run profile_value Memory
+  [ "$output" = 20480 ]
 }
 
 @test "R38: a failed docker update restores the actual old limits, not different values from JSON" {
