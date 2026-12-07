@@ -9,12 +9,13 @@ profile_exists() {
 profile_config() { echo "${MINIKUBE_HOME:-$HOME/.minikube}/profiles/$MK_PROFILE/config.json"; }
 
 # profile_value <Memory|CPUs|DiskSize> — what the profile was created with, sizes in MiB, empty when the
-# profile or the field is not there. A machine of several nodes keeps the values on its first node.
+# profile or the field is not there. minikube keeps the resources at the top level of the profile; the
+# first node is the fallback of a profile of another layout.
 profile_value() {
   local file
   file=$(profile_config)
   [[ -f $file ]] || return 0
-  jq -r --arg k "$1" '(.Nodes[0][$k] // .[$k]) // empty' "$file" 2>/dev/null || true
+  jq -r --arg k "$1" '(.[$k] // .Nodes[0][$k]) // empty' "$file" 2>/dev/null || true
 }
 
 # size_label <mib> — a size of a message: "20g" for whole gigabytes, "1536m" otherwise.
@@ -105,18 +106,18 @@ profile_resize_verify() {
 }
 
 # profile_config_resize — synchronize only CPU and memory, atomically and without dropping the other fields
-# minikube keeps in its profile. The recorded disk size is not a limit of the docker driver and is left alone.
+# minikube keeps in its profile. The recorded disk size is not a limit of the docker driver and is left
+# alone. minikube keeps the resources of a profile at the top level of its ClusterConfig, and a node has
+# no such fields: the write lands where profile_value reads first, and minikube start, which saves the
+# profile it loaded, keeps the new values. A resize of an older release wrote them into Nodes[0], where
+# nothing reads them and start drops them.
 profile_config_resize() {
   local file tmp want_mem
   file=$(profile_config)
   want_mem=$(mk_memory_mib "$MK_MEMORY")
   tmp=$(mktemp "$file.tmp.XXXXXX") || return 1
   if ! jq --argjson cpus "$MK_CPUS" --argjson memory "$want_mem" '
-    if (.Nodes | type) == "array" and (.Nodes | length) > 0 then
-      .Nodes[0].CPUs = $cpus | .Nodes[0].Memory = $memory
-    else
-      .CPUs = $cpus | .Memory = $memory
-    end
+    .CPUs = $cpus | .Memory = $memory
   ' "$file" >"$tmp"; then
     rm -f "$tmp"
     return 1
