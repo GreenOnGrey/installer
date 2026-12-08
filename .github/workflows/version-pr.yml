@@ -1,7 +1,7 @@
 # The PR of a version (FTR.INFRA.INST-0001 R25, tech §7): after a component rolled out to production and passed its
-# checks, deploy-component.yml of nabu and hammurapi calls this workflow, and so does release.yml of nabu-asr (the
-# recogniser is rolled out with bin/nabu-deploy, its chart comes with installer), and a PR here moves the component in
-# config/versions.env, so the set of a release holds only versions that run on production.
+# checks, deploy-component.yml of nabu (for nabu-core, nabu-web and nabu-asr) and of hammurapi calls this workflow,
+# and a PR here moves the component in config/versions.env, so the set of a release holds only versions that run on
+# production.
 #   uses: GreenOnGrey/installer/.github/workflows/version-pr.yml@<SHA of a tag>
 #
 # The token is that of the GitHub App of the organization: VERSIONS_APP_ID, VERSIONS_APP_PRIVATE_KEY, with Contents and
@@ -76,9 +76,8 @@ jobs:
           case $COMPONENT in
             nabu-core) companions=("PI_VERSION NABU_PI_VERSION exact" "CHART_VERSION NABU_CHART_VERSION forward") ;;
             nabu-web) companions=("CHART_VERSION NABU_CHART_VERSION forward") ;;
-            # The recogniser has no deploy/versions.env: its chart is the one of the stand, and its image version
-            # is the only line of the set that moves with a tag of nabu-asr.
-            nabu-asr) companions=() ;;
+            # The recogniser is rolled out by its tag too, with the chart its deploy/versions.env pins.
+            nabu-asr) companions=("CHART_VERSION NABU_CHART_VERSION forward") ;;
             hammurapi-core | hammurapi-web) companions=("CHART_VERSION HAMMURAPI_CHART_VERSION forward") ;;
             *) echo "::error::not a component of the set: $COMPONENT"; exit 1 ;;
           esac
