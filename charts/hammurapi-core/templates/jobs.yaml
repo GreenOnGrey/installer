@@ -52,7 +52,12 @@ spec:
   failedJobsHistoryLimit: 3
   jobTemplate:
     spec:
-      backoffLimit: 1
+      # The stand is switched off at night: the first minutes after a boot have no DNS, no Postgres and no S3,
+      # and the job spent its attempts in seconds against a connection refused. Kubernetes waits 10s, 20s, …
+      # up to 6m between the attempts, so seven of them give about ten minutes for the stand to come up; the
+      # deadline ends an attempt that hangs instead of failing fast (FTR.HMR.INFRA-0002 tech §8).
+      backoffLimit: 6
+      activeDeadlineSeconds: 1800
       template:
         metadata:
           labels:
