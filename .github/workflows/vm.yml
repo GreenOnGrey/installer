@@ -1,8 +1,12 @@
 # The supported OS on a real machine: cloud images under KVM — Rocky with SELinux enforcing and firewalld,
-# Ubuntu LTS with ufw (FTR.INFRA.INST-0001 R9). Runs when the code of the machine changes, and by hand.
+# Ubuntu LTS with ufw (FTR.INFRA.INST-0001 R9). Runs when the code of the machine or the set of versions
+# changes, by hand, and at night: a PR of a version (the branch versions/*) is covered by the nightly run
+# of the set (QA VM, decision 66).
 name: vm
 on:
   workflow_dispatch:
+  schedule:
+    - cron: "23 3 * * *"   # UTC
   pull_request:
     paths:
       - bin/ingress-forward
@@ -15,11 +19,18 @@ on:
       - lib/public.sh
       - tests/vm/**
       - .github/workflows/vm.yml
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions: { contents: read }
 
 jobs:
   vm:
     name: ${{ matrix.os }} ${{ matrix.release }}
+    # A PR of a version (the branch `versions/*`, R25, decision 44) only records a version that ran on
+    # production already: the set installs in the nightly run of main (decision 66). A manual run and the
+    # schedule have no head_ref, so the matrix runs.
+    if: ${{ !startsWith(github.head_ref, 'versions/') }}
     runs-on: ubuntu-24.04  # pinned: ubuntu-latest is moving to Ubuntu 26
     timeout-minutes: 60
     strategy:
