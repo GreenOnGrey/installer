@@ -64,6 +64,24 @@ wait_vm() {
   echo "the machine did not answer over SSH" >&2
   return 1
 }
+# reboot_vm — a reboot and the return of the new boot: the uptime of the machine is smaller than before
+# the reboot, and the units of the machine are up. A fixed pause would be a guess.
+reboot_vm() {
+  local before up state n
+  before=$(on_vm 'cut -d. -f1 /proc/uptime') || return 1
+  on_vm 'sudo systemctl reboot' || true
+  for ((n = 0; n < 120; n++)); do
+    up=$(on_vm 'cut -d. -f1 /proc/uptime' 2>/dev/null) || up=""
+    if [[ -n $up ]] && ((up < before)); then
+      # sshd answers before the boot finishes: the units of the machine come up later.
+      state=$(on_vm 'systemctl is-system-running' 2>/dev/null) || true
+      [[ $state == running || $state == degraded ]] && return 0
+    fi
+    sleep 2
+  done
+  echo "the machine did not come back after a reboot (or did not reboot)" >&2
+  return 1
+}
 
 image=$WORK/base.qcow2
 if [[ ! -f $image ]]; then
@@ -113,7 +131,7 @@ if [[ $OS == rocky ]]; then
   state_ok() { [[ $(on_vm getenforce) == Enforcing ]]; }
   STATE="SELinux enforcing"
   state_ok || fail "the image does not start with SELinux enforcing"
-  on_vm 'sudo dnf install -y -q firewalld >/dev/null && sudo systemctl enable --now firewalld >/dev/null'
+  on_vm 'sudo dnf install -y -q --setopt=install_weak_deps=False firewalld >/dev/null && sudo systemctl enable --now firewalld >/dev/null'
   [[ $(on_vm 'sudo firewall-cmd --state') == running ]] || fail "firewalld does not run"
 else
   state_ok() { on_vm 'sudo ufw status' | grep -q '^Status: active'; }
@@ -137,7 +155,7 @@ fi
 
 # TGT-05: without a Docker Engine, what docker-ce would replace stops the run and stays.
 if [[ $OS == rocky ]]; then
-  on_vm 'sudo dnf install -y -q podman >/dev/null'
+  on_vm 'sudo dnf install -y -q --setopt=install_weak_deps=False podman >/dev/null'
   conflict=podman keep='rpm -q podman' remove='sudo dnf remove -y -q podman runc'
 else
   on_vm "$APT install -y -qq runc >/dev/null" || fail "TGT-05: runc did not install"
@@ -211,9 +229,7 @@ else
 fi
 
 # TGT-03: the forwarding comes back after a reboot.
-on_vm 'sudo systemctl reboot' || true
-sleep 30
-wait_vm
+reboot_vm || fail "the machine did not come back after a reboot"
 state_ok || fail "$STATE did not stay after a reboot"
 client=$(get_client 12 10)
 [[ $client == 10.0.2.2 ]] || fail "TGT-03: after a reboot port 80 gives '$client', not the client"
@@ -229,9 +245,7 @@ state_ok || fail "$STATE did not stay after up"
 on_vm "cd installer && env $FULL sg docker -c 'bash ./installer status --json --no-color'" 2>/dev/null | jq -e '.ok' >/dev/null || fail "the checks did not pass"
 pass "up and the checks pass on $OS $RELEASE, $STATE"
 
-on_vm 'sudo systemctl reboot' || true
-sleep 30
-wait_vm
+reboot_vm || fail "the machine did not come back after a reboot"
 on_vm 'n=0; until systemctl is-active --quiet greenongrey-stand; do n=$((n+1)); [ $n -lt 120 ] || exit 1; sleep 10; done' || fail "TGT-03: the stand did not come back"
 state_ok || fail "TGT-03: $STATE did not stay after a reboot with the stand"
 on_vm "cd installer && env $FULL bash ./installer status --json --no-color" 2>/dev/null | jq -e '.ok' >/dev/null || fail "TGT-03: the checks did not pass after a reboot"

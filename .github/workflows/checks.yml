@@ -4,6 +4,9 @@ on:
   pull_request:
   push:
     branches: [main]
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions: { contents: read }
 
 env:
@@ -51,7 +54,9 @@ jobs:
         env: { DEPLOY_WORKFLOW: "${{ github.workspace }}/.hammurapi/.github/workflows/deploy-component.yml" }
         run: |
           git clone --quiet --depth 1 --branch "$BATS_VERSION" https://github.com/bats-core/bats-core.git /tmp/bats
-          /tmp/bats/bin/bats tests/unit
+          # --jobs needs GNU parallel; without it the suite would fail on every test, so it runs serially.
+          if command -v parallel >/dev/null; then flags=(--jobs "$(nproc)"); else flags=(); fi
+          /tmp/bats/bin/bats "${flags[@]}" tests/unit
 
   manifests:
     runs-on: ubuntu-24.04  # pinned: ubuntu-latest is moving to Ubuntu 26
@@ -71,7 +76,11 @@ jobs:
         run: bash tests/manifests.sh
 
   # The external target on a real cluster: both bounds of Kubernetes (FTR.INFRA.INST-0001 tech §6.1).
+  # A PR of a version — the branch `versions/*`, built by version-pr.yml (R25, decision 44) — only records
+  # a version that ran on production already: the set installs it at night in the vm workflow, and kind has
+  # nothing new to check (decision 66). A push to main has no head_ref, so kind runs there.
   kind:
+    if: ${{ !startsWith(github.head_ref, 'versions/') }}
     runs-on: ubuntu-24.04  # pinned: ubuntu-latest is moving to Ubuntu 26
     timeout-minutes: 45
     strategy:
