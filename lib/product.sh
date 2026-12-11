@@ -312,6 +312,7 @@ nabu_payload() {
   if [[ $AUTH_PROVIDER == oidc ]]; then oidc_secret=$(product_secret OIDC_CLIENT_SECRET); fi
   P_SECRETS_KEY=$(kept_key "$(nabu_ns)" nabu-secrets SECRETS_KEY) P_GITHUB_SECRET=$github_secret P_OIDC_SECRET=$oidc_secret \
     P_LLM_KEY=$(product_secret BOOTSTRAP_LLM_API_KEY) P_CLIENTS=$(nabu_bootstrap_clients) \
+    P_SKILLS_TOKEN=$(product_secret NABU_SKILLS_GIT_TOKEN) \
     jq -cn --arg image "$repo/nabu-core" --arg provider "$AUTH_PROVIDER" \
     --arg github_id "${NABU_GITHUB_CLIENT_ID:-}" --arg org "${GITHUB_ALLOWED_ORG:-}" \
     --arg issuer "${OIDC_ISSUER:-}" --arg oidc_id "${OIDC_CLIENT_ID:-}" --arg oidc_name "${OIDC_PROVIDER_NAME:-}" \
@@ -326,7 +327,7 @@ nabu_payload() {
           else {OIDC_ISSUER: $issuer, OIDC_CLIENT_ID: $oidc_id, OIDC_PROVIDER_NAME: $oidc_name} end) | nonempty),
      secrets: ({SECRETS_KEY: $ENV.P_SECRETS_KEY, GITHUB_CLIENT_SECRET: $ENV.P_GITHUB_SECRET,
        OIDC_CLIENT_SECRET: $ENV.P_OIDC_SECRET, BOOTSTRAP_LLM_API_KEY: $ENV.P_LLM_KEY,
-       BOOTSTRAP_CLIENTS: $ENV.P_CLIENTS} | nonempty)}'
+       BOOTSTRAP_CLIENTS: $ENV.P_CLIENTS, SKILLS_GIT_TOKEN: $ENV.P_SKILLS_TOKEN} | nonempty)}'
 }
 
 # hammurapi_payload <component> — the stdin of bin/hammurapi-deploy.

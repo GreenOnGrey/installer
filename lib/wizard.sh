@@ -194,6 +194,7 @@ wizard_steps() {
   [[ ${PRODUCTS:-} == *hammurapi* ]] && steps+=("Hammurapi")
   steps+=("Storages" "Observability" "MCP servers")
   [[ ${NABU_MODE:-internal} == internal && ${PRODUCTS:-} == *nabu* ]] && steps+=("Personal space")
+  [[ ${NABU_MODE:-internal} == internal && ${PRODUCTS:-} == *nabu* ]] && steps+=("Catalog")
   [[ ${NABU_MODE:-internal} == internal ]] && steps+=("Models")
   [[ ${INSTALL_TARGET:-minikube} == minikube ]] && steps+=("Size of minikube")
   steps+=("Summary")
@@ -664,6 +665,18 @@ wizard_space() {
     "a number with GB from 1GB to 100GB, such as 20GB" "20GB"
 }
 
+# wizard_catalog — the token of the private repositories of the catalog of Nabu (FTR.INFRA.INST-0001 R13):
+# skills and contexts are cloned over HTTPS, and the installation works with one host, GitHub or GitLab.
+wizard_catalog() {
+  [[ ${NABU_MODE:-internal} == internal && ${PRODUCTS:-} == *nabu* ]] || return 0
+  wizard_section "Catalog"
+  wizard_todo "the git host of the catalog" \
+    "GitHub: Settings → Developer settings → Personal access tokens, a fine-grained token with Contents: read on the private repositories" \
+    "GitLab: User settings → Access tokens, scope read_repository" \
+    "One host per installation, GitHub or GitLab; public repositories need no token."
+  ask_secret NABU_SKILLS_GIT_TOKEN "The token of the repositories of the catalog, Enter if all of them are public" optional
+}
+
 # wizard_extras — Models and the size of the minikube profile.
 wizard_extras() {
   if [[ $NABU_MODE == internal ]]; then
@@ -820,6 +833,7 @@ cmd_wizard() {
     wizard_storages
     wizard_mcp
     wizard_space
+    wizard_catalog
     wizard_extras
     err=$(wizard_check) && break
     # The same failure after a second pass is in a key the wizard does not ask about.

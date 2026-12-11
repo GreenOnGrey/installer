@@ -100,6 +100,28 @@ nabu_github() {
   echo "$output" | jq -e '.secrets.SECRETS_KEY | test("^[0-9a-f]{64}$")'
 }
 
+@test "PRD-19 (U): the token of the catalog repositories reaches the payload, from the environment, a file or a kept value" {
+  nabu_github
+  # A product secret is masked in the log and kept in installer/product-inputs.
+  [[ " ${PRODUCT_SECRET_KEYS[*]} " == *" NABU_SKILLS_GIT_TOKEN "* ]]
+  [[ " ${SECRET_KEYS[*]} " == *" NABU_SKILLS_GIT_TOKEN "* ]]
+  run nabu_payload nabu-core
+  echo "$output" | jq -e '.secrets | has("SKILLS_GIT_TOKEN") | not'
+  export NABU_SKILLS_GIT_TOKEN=glpat-SECRET
+  run nabu_payload nabu-core
+  echo "$output" | jq -e '.secrets.SKILLS_GIT_TOKEN == "glpat-SECRET"'
+  unset NABU_SKILLS_GIT_TOKEN
+  printf 'glpat-FILE\n' >"$BATS_TEST_TMPDIR/token"
+  export NABU_SKILLS_GIT_TOKEN_FILE=$BATS_TEST_TMPDIR/token
+  run nabu_payload nabu-core
+  echo "$output" | jq -e '.secrets.SKILLS_GIT_TOKEN == "glpat-FILE"'
+  unset NABU_SKILLS_GIT_TOKEN_FILE
+  PRODUCT_INPUTS_READ=0
+  kc() { [[ "$*" == *"get secret product-inputs"* ]] && echo '{"data":{"NABU_SKILLS_GIT_TOKEN":"a2VwdA=="}}'; return 0; }
+  run nabu_payload nabu-core
+  echo "$output" | jq -e '.secrets.SKILLS_GIT_TOKEN == "kept"'
+}
+
 @test "R11: the networks of the models of the company network go into the payload as a list" {
   nabu_github
   run nabu_payload nabu-core

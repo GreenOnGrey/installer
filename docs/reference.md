@@ -174,6 +174,7 @@ Built-in or external, each on its own ([resources.md](resources.md)).
 | `NABU_ASR_STREAM_CONTEXT_MS` | `640` | The look-ahead of a dictation: `160`, `320` or `640` ms |
 | `NABU_ASR_STREAM_SESSIONS` | `2` | Dictations one replica serves at once; a further one is refused, and the site records a file |
 | `NABU_SPACE_QUOTA` | `20GB` | The personal space of one user of Nabu, from `1GB` to `100GB`: files, voice and the audio of meetings. `nabu-core` applies it to every user at its start |
+| `NABU_SKILLS_GIT_TOKEN` | secret, optional | The token of the repositories of the catalog of Nabu (`NABU_SKILLS_GIT_TOKEN_FILE` too): skills and contexts are cloned over HTTPS, a private repository needs read access (`read_repository` on GitLab, a PAT on GitHub). One host per installation, GitHub or GitLab; empty — public repositories only |
 | `NABU_SANDBOX_CUSTOM_IMAGES` | `false` | Administrators may create sandbox profiles from custom images |
 | `NABU_SANDBOX_IMAGE_PREFIXES` | empty | Allowed prefixes of those images, comma-separated, each ending with `/` |
 | `NABU_SANDBOX_PULL_SECRETS` | empty | Registry secrets of the sandbox namespace |
