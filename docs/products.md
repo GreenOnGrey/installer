@@ -27,6 +27,10 @@ A component that its own CI has deployed, with no record of the installer in the
 
 The model key of the first connection, `BOOTSTRAP_LLM_API_KEY`, is optional. Without it, add a model connection in the admin area of Nabu.
 
+Skills and contexts of the catalog are cloned from git: with a private repository the install needs
+`NABU_SKILLS_GIT_TOKEN` — a fine-grained GitHub token with `Contents: read`, or a GitLab access token with
+`read_repository`. The installation works with one host, GitHub or GitLab; public repositories need no token.
+
 The encryption key of Nabu (`SECRETS_KEY`) is generated once and never changes on a rollout. Speech recognition (`NABU_ASR_*`) and custom sandbox images (`NABU_SANDBOX_*`) are in [reference.md](reference.md#products).
 
 The recogniser is its own chart, `nabu-asr`, with two lanes: `live` for voice on the site and voice messages of
