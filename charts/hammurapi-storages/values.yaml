@@ -14,12 +14,15 @@ postgres:
   # Tuned for the limit above: the defaults of Postgres 18 (shared_buffers 128MB,
   # max_connections 100, maintenance_work_mem 64MB, three autovacuum workers) do not
   # fit 512Mi, and a single connection of the collector may sort a batch of notes.
+  # max_connections 100: the pools of both products hold 47 ordinary slots of 50 after
+  # a restart (16 per pod of Nabu), and the storage check of the installer found none
+  # free (RES-01). The limit of 2GiB takes the default 100.
   parameters:
     shared_buffers: "512MB"
     effective_cache_size: "1536MB"
     work_mem: "8MB"
     maintenance_work_mem: "128MB"
-    max_connections: "50"
+    max_connections: "100"
 
 kafka:
   mode: internal

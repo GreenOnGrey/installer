@@ -666,7 +666,7 @@ postgres_checks() {
   pg_limit=$(docs_json "$OUT/iii/helm-storages.log" | jq -r 'select(.kind == "Cluster") | .spec.resources.limits.memory' | head -1)
   pg_params=$(docs_json "$OUT/iii/helm-storages.log" | jq -r 'select(.kind == "Cluster")
       | [.spec.postgresql.parameters.shared_buffers, .spec.postgresql.parameters.max_connections, .spec.postgresql.parameters.work_mem] | join(" ")' | head -1)
-  if [[ $pg_limit == 2Gi && $pg_params == "512MB 50 8MB" ]] && grep -q 'stand-postgres-restarts' "$OUT/iii/helm-grafana.log"; then
+  if [[ $pg_limit == 2Gi && $pg_params == "512MB 100 8MB" ]] && grep -q 'stand-postgres-restarts' "$OUT/iii/helm-grafana.log"; then
     pass "RES-13: Postgres 2Gi with the parameters of the limit, the alert about restarts is provisioned"
   else
     fail "RES-13: Postgres limit '$pg_limit', parameters '$pg_params', the alert rule is missing or not rendered"
