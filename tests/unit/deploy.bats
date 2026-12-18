@@ -47,13 +47,14 @@ case "$*" in
   *) exit 0 ;;
 esac'
   # GitHub API.
+  export APP_INSTALL_JSON='{"permissions":{"contents":"write","pull_requests":"write","checks":"read","statuses":"read"},"events":["push","pull_request","pull_request_review","pull_request_review_comment","issue_comment","check_suite","status"]}'
   stub curl '
 url=${*: -1}
 case "$url" in
   */app) echo "{\"slug\":\"hammurapi-demo\"}" ;;
   */app/hook/config) cat >/dev/null; echo "{}" ;;
   */repos/*/installation) [[ ${APP_INSTALLED:-true} == true ]] && echo "{\"id\":42}" || exit 22 ;;
-  */app/installations/42) echo "{\"permissions\":{\"contents\":\"write\",\"pull_requests\":\"write\"},\"events\":[\"push\",\"pull_request\"]}" ;;
+  */app/installations/42) printf "%s\n" "$APP_INSTALL_JSON" ;;
 esac'
   openssl genrsa -out "$BATS_TEST_TMPDIR/app.pem" 2048 2>/dev/null
   PAYLOAD=$(jq -cn --rawfile key "$BATS_TEST_TMPDIR/app.pem" '{
@@ -177,6 +178,33 @@ last_json() { printf '%s\n' "$output" | tail -n 1; }
   run deploy hammurapi-core v1.8.0 0.4.0
   [ "$status" -eq 26 ]
   [[ $output == *"https://github.com/apps/hammurapi-demo/installations/new"* ]]
+}
+
+@test "INS-13: the GitHub App is not subscribed to check_suite and status: code 26" {
+  need_linux
+  export APP_INSTALL_JSON='{"permissions":{"contents":"write","pull_requests":"write","checks":"read","statuses":"read"},"events":["push","pull_request"]}'
+  run deploy hammurapi-core v1.8.0 0.4.0
+  [ "$status" -eq 26 ]
+  [[ $output == *"not subscribed to push, pull_request, check_suite and status events"* ]]
+}
+
+@test "INS-14: the GitHub App lacks checks and commit statuses read: code 26" {
+  need_linux
+  export APP_INSTALL_JSON='{"permissions":{"contents":"write","pull_requests":"write"},"events":["push","pull_request","check_suite","status"]}'
+  run deploy hammurapi-core v1.8.0 0.4.0
+  [ "$status" -eq 26 ]
+  [[ $output == *"lacks checks: read and commit statuses: read"* ]]
+}
+
+@test "INS-15: an existing core rollout still checks the GitHub App events: code 26" {
+  need_linux
+  CORE_INSTALLED=true
+  export APP_INSTALL_JSON='{"permissions":{"contents":"write","pull_requests":"write","checks":"read","statuses":"read"},"events":["push","pull_request"]}'
+  export DEPLOY_STATE='{"data":{"webhookUrl":"https://hammurapi-api.34-12-5-6.sslip.io/hooks/v1/git","webhookTarget":"github github GreenOnGrey/hammurapi-spec"}}'
+  run deploy hammurapi-core v1.8.0 0.4.0
+  [ "$status" -eq 26 ]
+  [[ $output == *"not subscribed to push, pull_request, check_suite and status events"* ]]
+  not_called "/app/hook/config"
 }
 
 @test "R6: a web rollout leaves core alone and needs no core configuration" {

@@ -268,38 +268,54 @@ github() {
 }
 
 # configure_git — the provider takes the webhook of Hammurapi and gives the bot access to the repository of
-# specifications. Skipped while the address, the provider and the repository are those of the last rollout.
+# specifications. GitHub App permissions and events are checked on every rollout: an old app may lack
+# the Checks/Commit statuses permissions or Check suites/Statuses events (R13). The webhook config and
+# the GitLab checks are skipped while the address, the provider and the repository did not change.
 configure_git() {
-  local state old_target target
+  local state old_target target same=false
   HOOK_URL="https://${HAMMURAPI_API_HOST:-hammurapi-api}.$BASE_DOMAIN/hooks/v1/git"
   target="$GIT_PROVIDER ${GITLAB_API:-github} $(payload .config.GIT_REPO)"
   state=$(kc -n "$NS" get configmap hammurapi-deploy-state -o json 2>/dev/null | jq -c '.data // {}') || state='{}'
   OLD_HOOK_URL=$(jq -r '.webhookUrl // empty' <<<"$state")
   old_target=$(jq -r '.webhookTarget // empty' <<<"$state")
   if [[ $FIRST_INSTALL != true && $OLD_HOOK_URL == "$HOOK_URL" && $old_target == "$target" ]]; then
-    debug "the webhook address, the provider and the repository did not change"
-    return
+    same=true
   fi
-  if [[ $GIT_PROVIDER == gitlab ]]; then configure_gitlab; else configure_app; fi
+  if [[ $GIT_PROVIDER == gitlab ]]; then
+    if [[ $same == true ]]; then
+      debug "the webhook address, the provider and the repository did not change"
+      return
+    fi
+    configure_gitlab
+  else
+    configure_app "$same"
+    [[ $same == true ]] && return
+  fi
   kc -n "$NS" create configmap hammurapi-deploy-state --from-literal="webhookUrl=$HOOK_URL" \
     --from-literal="webhookTarget=$target" --dry-run=client -o yaml | apply_stdin
 }
 
 configure_app() {
+  local same=${1:-false}
   step github-app
   local repo inst perms url=$HOOK_URL
   repo=$(payload .config.GIT_REPO)
   # Address and secret of the app webhook (R13); the secret is in the jq body, not arguments.
-  printf '%s' "$PAYLOAD" | jq -c --arg url "$url" '{url: $url, content_type: "json", secret: .secrets.WEBHOOK_SECRET, insecure_ssl: "0"}' |
-    github PATCH /app/hook/config >/dev/null || fail "$E_APP" "failed to write the GitHub App webhook address"
+  if [[ $same != true ]]; then
+    printf '%s' "$PAYLOAD" | jq -c --arg url "$url" '{url: $url, content_type: "json", secret: .secrets.WEBHOOK_SECRET, insecure_ssl: "0"}' |
+      github PATCH /app/hook/config >/dev/null || fail "$E_APP" "failed to write the GitHub App webhook address"
+  fi
   inst=$(github GET "/repos/$repo/installation" 2>/dev/null | jq -r '.id // empty') || true
   [[ -n $inst ]] || fail "$E_APP" "no access to $repo: install the app at https://github.com/apps/$APP_SLUG/installations/new"
-  perms=$(github GET "/app/installations/$inst" | jq -c '{c: .permissions.contents, p: .permissions.pull_requests, e: (.events // [])}')
+  perms=$(github GET "/app/installations/$inst" | jq -c '{c: .permissions.contents, p: .permissions.pull_requests, ch: .permissions.checks, s: .permissions.statuses, e: (.events // [])}')
   if [[ $(jq -r '.c == "write" and .p == "write"' <<<"$perms") != true ]]; then
     fail "$E_APP" "the GitHub App lacks contents: write and pull_requests: write on $repo"
   fi
-  if [[ $(jq -r '(.e | index("push")) != null and (.e | index("pull_request")) != null' <<<"$perms") != true ]]; then
-    fail "$E_APP" "the GitHub App is not subscribed to push and pull_request events"
+  if [[ $(jq -r '(.ch == "read" or .ch == "write") and (.s == "read" or .s == "write")' <<<"$perms") != true ]]; then
+    fail "$E_APP" "the GitHub App lacks checks: read and commit statuses: read on $repo"
+  fi
+  if [[ $(jq -r '(.e | index("push")) != null and (.e | index("pull_request")) != null and (.e | index("check_suite")) != null and (.e | index("status")) != null' <<<"$perms") != true ]]; then
+    fail "$E_APP" "the GitHub App is not subscribed to push, pull_request, check_suite and status events"
   fi
   ok "GitHub App: webhook $url, access to $repo"
 }

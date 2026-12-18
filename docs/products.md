@@ -52,7 +52,7 @@ Hammurapi works on a repository of specifications through its GitHub App. Create
 - callback URL: `https://hammurapi-api.<domain>/api/v1/auth/callback`; expire user authorization tokens: on;
 - webhook: active, with the URL `https://hammurapi-api.<domain>/hooks/v1/git` and no secret: the rollout of `hammurapi-core` writes the address and the secret into the App itself;
 - repository permissions: **Contents**, **Pull requests**, **Issues**, **Actions** and **Workflows**: read and write; **Checks**, **Commit statuses** and **Metadata**: read (**Workflows** lets Hammurapi propose the check of speclint in `.github/workflows/`, FTR.HMR.SPEC-0002);
-- events: push, pull request, pull request review, pull request review comment, issue comment, check suite, status; the rollout stops with code 26 without push and pull request;
+- events: push, pull request, pull request review, pull request review comment, issue comment, check suite, status; the rollout stops with code 26 without push, pull request, check suite and status;
 - install it on the repository of specifications and on the repositories of services: the webhook of the App covers them all.
 
 Set:
