@@ -452,7 +452,11 @@ helm_deploy() {
   fi
   if [[ $COMPONENT == nabu-plugin-* ]]; then
     local pid=${COMPONENT#nabu-plugin-}
-    args+=(--set-string "pluginId=$pid" --set-string "existingSecret=nabu-plugin-${pid}-secrets")
+    args+=(--set-string "pluginId=$pid" --set-string "existingSecret=nabu-plugin-${pid}-secrets"
+      --set-string "config.NABU_CORE_URL=http://api-internal.${NS}.svc:8081"
+      --set-string "config.NABU_JWKS_URL=https://${API_HOST}.${BASE_DOMAIN}/.well-known/jwks.json"
+      --set-string "config.NABU_PUBLIC_API_URL=https://${API_HOST}.${BASE_DOMAIN}"
+      --set-string "config.PLUGIN_VERSION=$TAG")
     [[ -z $image ]] && fail "$E_HELM" "image repository is required for a plugin"
   fi
   if [[ $COMPONENT == nabu-core ]]; then
