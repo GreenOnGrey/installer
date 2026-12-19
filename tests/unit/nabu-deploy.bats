@@ -87,12 +87,12 @@ case "$*" in
 esac'
 }
 
-@test "R11: the deploy opens the networks of the models to the agent pods and the collector" {
+@test "R11: the deploy opens the networks of the models to the agent pods" {
   core_payload '["10.20.30.0/24"]'
   run deploy nabu-core v0.3.12 0.3.10
   [ "$status" -eq 0 ] || { echo "$output"; false; }
   grep -qF -- 'agents.egressAllow=["10.20.30.0/24"]' "$CALLS"
-  grep -qF -- 'memory.pool.egressAllow=["10.20.30.0/24"]' "$CALLS"
+  ! grep -qF -- 'memory.pool' "$CALLS"
 }
 
 @test "R11: a model on the internet needs no network of its own" {

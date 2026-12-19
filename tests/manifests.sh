@@ -393,9 +393,9 @@ nabu_asr_chart() {
   fi
   local envs
   envs=$(jq -r 'select(.kind == "Deployment" and .metadata.name == "worker") | .spec.template.spec.containers[0].env[]
-    | select(.name | IN("ASR_URL", "ASR_BATCH_URL", "WHISPER_URL", "MEETING_CONCURRENCY", "SPACE_QUOTA")) | "\(.name)=\(.value)"' <<<"$core" |
+    | select(.name | IN("ASR_URL", "ASR_BATCH_URL", "WHISPER_URL", "SPACE_QUOTA")) | "\(.name)=\(.value)"' <<<"$core" |
     sort | tr '\n' ' ')
-  if [[ $envs == "ASR_BATCH_URL=http://asr-batch.nabu.svc:9000 ASR_URL=http://asr.nabu.svc:9000 MEETING_CONCURRENCY=1 SPACE_QUOTA=20GB WHISPER_URL=http://asr.nabu.svc:9000 " ]]; then
+  if [[ $envs == "ASR_BATCH_URL=http://asr-batch.nabu.svc:9000 ASR_URL=http://asr.nabu.svc:9000 SPACE_QUOTA=20GB WHISPER_URL=http://asr.nabu.svc:9000 " ]]; then
     pass "MEM-03: core calls the lanes ASR_URL and ASR_BATCH_URL, WHISPER_URL stays an alias; the quota is 20GB"
   else
     fail "MEM-03: the environment of core '$envs'"
