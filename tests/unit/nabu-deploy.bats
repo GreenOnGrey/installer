@@ -92,7 +92,8 @@ esac'
   run deploy nabu-core v0.3.12 0.3.10
   [ "$status" -eq 0 ] || { echo "$output"; false; }
   grep -qF -- 'agents.egressAllow=["10.20.30.0/24"]' "$CALLS"
-  ! grep -qF -- 'memory.pool' "$CALLS"
+  run grep -qF -- 'memory.pool' "$CALLS"
+  [ "$status" -ne 0 ]
 }
 
 @test "R11: a model on the internet needs no network of its own" {
