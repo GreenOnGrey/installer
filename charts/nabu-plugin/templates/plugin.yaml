@@ -5,7 +5,6 @@ metadata:
   name: {{ include "plugin.name" . }}-migrate
   labels:
     {{- include "plugin.labels" . | nindent 4 }}
-    app.kubernetes.io/component: migrate
   annotations:
     helm.sh/hook: pre-install,pre-upgrade
     helm.sh/hook-weight: "0"
@@ -46,7 +45,6 @@ metadata:
   name: {{ include "plugin.name" . }}
   labels:
     {{- include "plugin.labels" . | nindent 4 }}
-    app.kubernetes.io/component: plugin
 spec:
   replicas: {{ .Values.replicas | default 1 }}
   selector:
