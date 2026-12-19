@@ -1,0 +1,6 @@
+apiVersion: v2
+name: nabu-plugin
+description: "A Nabu plugin (FTR.NAB.PLG-0001): an internal service with its own database"
+type: application
+version: 0.0.0
+appVersion: "0.0.0"
