@@ -58,15 +58,6 @@ env:
   {{- end }}
   - { name: AGENT_ADDR, value: "http://agent.{{ .Release.Namespace }}.svc:8090" }
   - { name: AGENT_IDLE_TIMEOUT, value: {{ .Values.agent.idleTimeout | quote }} }
-  {{- if .Values.memory.pool.enabled }}
-  - { name: MEMORY_AGENT_ADDR, value: "http://agent-memory.{{ .Release.Namespace }}.svc:8090" }
-  {{- end }}
-  - { name: MEMORY_COLLECT_CONCURRENCY, value: {{ .Values.memory.collectConcurrency | quote }} }
-  - { name: MEMORY_BATCH_THREADS, value: {{ .Values.memory.batchThreads | quote }} }
-  - { name: MEMORY_RUN_TIMEOUT, value: {{ .Values.memory.runTimeout | quote }} }
-  - { name: MEMORY_BACKFILL_DAYS, value: {{ .Values.memory.backfillDays | quote }} }
-  - { name: MEMORY_BACKFILL_POOL_SHARE, value: {{ .Values.memory.backfillPoolShare | quote }} }
-  - { name: MEMORY_GMAIL_OVERLAP, value: {{ .Values.memory.gmailOverlap | quote }} }
   - { name: AGENT_EXECUTOR, value: {{ ternary "k8s" "local" .Values.agents.enabled | quote }} }
   - { name: AGENT_NAMESPACE, value: {{ .Values.agents.namespace | quote }} }
   - { name: AGENT_IMAGE, value: {{ include "nabu.image" . | quote }} }
@@ -120,8 +111,6 @@ env:
   - { name: ASR_URL, value: {{ printf "http://asr.%s.svc:9000" $asrNs | quote }} }
   - { name: ASR_BATCH_URL, value: {{ printf "http://asr-batch.%s.svc:9000" $asrNs | quote }} }
   - { name: WHISPER_URL, value: {{ printf "http://asr.%s.svc:9000" $asrNs | quote }} }
-  - { name: MEETING_CONCURRENCY, value: {{ .Values.asr.batchReplicas | quote }} }
-  - { name: MEETING_ASR_TIMEOUT, value: {{ .Values.asr.timeout | quote }} }
   # FTR.NAB.MEM-0003 tech §2: the worker submits the recording as a job of the lane, then polls it.
   - { name: MEETING_ASR_POLL, value: {{ .Values.asr.poll | quote }} }
   {{- end }}

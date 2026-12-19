@@ -51,33 +51,6 @@ agents:
   # The agent image in advance on every node: without it a cold start does not fit in 30 seconds.
   prepull: true
 
-# Communications memory (FTR.NAB.CMN-0003 tech §12). An administrator allows the feature
-# itself in Settings; this is the collection capacity.
-memory:
-  collectConcurrency: 40  # concurrent collector runs (MEMORY_COLLECT_CONCURRENCY)
-  # Threads in the batch of one run and its longest time. A batch of 20 threads of a chat source made turns of the
-  # model of 3–6 minutes each: the run of 10 minutes did not fit, the batch failed with the class of a model that
-  # was down, and three such ticks paused the collection (measured on the stand 2026-11-18).
-  batchThreads: 8
-  runTimeout: 20m
-  backfillDays: 30        # depth of the first collection
-  backfillPoolShare: 0.3  # share of concurrent runs for the first collection
-  gmailOverlap: 24h       # overlap of the Gmail search before the cursor
-  # A separate operator pool for the collector. false: runs go to the shared pool agent.
-  pool:
-    enabled: true
-    replicas: 1
-    maxRuns: 40           # runs per pod; keep replicas × maxRuns at least collectConcurrency
-    # Measured on production over 7 days (2026-10-24): CPU p95 1m, peak 10m; memory peak 95 MiB.
-    # The first collection and spikes stay within the limit.
-    resources: { requests: { cpu: 50m, memory: 192Mi }, limits: { cpu: "2", memory: 3Gi } }
-    # The collection model at an external provider: the pool has internet on 443 (except
-    # private ranges). false: the model is inside the company network, the internet is closed
-    # entirely, and its addresses are listed in egressAllow.
-    egressInternet: true
-    # CIDRs of the collection model inside the company network.
-    egressAllow: []
-
 # Personal sandboxes (FTR.NAB.CMN-0001 arch §5.2).
 sandboxes:
   enabled: true
@@ -130,13 +103,9 @@ asr:
   # itself is the release nabu-asr of the stand (NABU_ASR).
   enabled: true
   # The namespace of the recogniser; empty — the namespace of this release. Its lanes are the services
-  # the services asr and asr-batch of the chart nabu-asr (port 9000).
+  # asr and asr-batch of the chart nabu-asr (port 9000).
   namespace: ""
-  # Replicas of the batch lane: one worker recognises one meeting at a time (MEETING_CONCURRENCY).
-  batchReplicas: 1
-  # MEETING_ASR_TIMEOUT: the longest recognition of a meeting; the batch lane's ASR_TIMEOUT is the same.
-  timeout: 2h
-  # MEETING_ASR_POLL: how often the worker asks the batch lane about the job of a meeting (tech §2).
+  # MEETING_ASR_POLL: how often core asks the batch lane about the job of a meeting (tech §2).
   poll: 5s
 
 # The egress gateway of sandboxes (FTR.HMR.CMN-0007 tech §3.5): sandboxes with

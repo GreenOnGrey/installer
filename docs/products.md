@@ -35,7 +35,7 @@ The encryption key of Nabu (`SECRETS_KEY`) is generated once and never changes o
 
 The recogniser is its own chart, `nabu-asr`, with two lanes: `live` for voice on the site and voice messages of
 messengers, and `batch` for recordings of meetings. One meeting is recognised by one replica of the batch lane;
-`NABU_ASR_BATCH_REPLICAS` sets both its replicas and `MEETING_CONCURRENCY` of Nabu. The image carries no weights:
+`NABU_ASR_BATCH_REPLICAS` sets its replicas. The image carries no weights:
 each lane downloads them on the first start into a volume of its own, and the first start therefore takes minutes.
 `NABU_SPACE_QUOTA` is the personal space of one user — files, voice and the audio of meetings — from 1GB to 100GB,
 20GB by default; Nabu applies it to every user at its start, including those created earlier. The Grafana dashboard
