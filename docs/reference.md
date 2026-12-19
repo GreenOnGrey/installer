@@ -161,6 +161,7 @@ Built-in or external, each on its own ([resources.md](resources.md)).
 | `HAMMURAPI_GITLAB_CLIENT_SECRET` | secret | Its secret |
 | `HAMMURAPI_GITLAB_BOT_TOKEN` | secret | `gitlab`: the token of the bot, scope `api`, a Maintainer of the project of specifications |
 | `HAMMURAPI_SPEC_REPO` | empty | The repository of specifications: `owner/name` on GitHub, `group/project` (subgroups too) on GitLab |
+| `NABU_PLUGINS` | — | Comma-separated Nabu plugins to install: `memory`, `dashboards`; empty — none. Each plugin is a separate service with its own database (FTR.NAB.PLG-0001) |
 | `NABU_ASR` | `true` | Speech recognition of Nabu, the chart `nabu-asr` with the lanes `live` (voice on the site and voice messages) and `batch` (recordings of meetings) |
 | `NABU_ASR_ENGINE` | `whisper` | The engine of the live lane: `whisper` or `gigaam` |
 | `NABU_ASR_MODEL` | `small` | The model of the live lane: a Whisper size (`tiny`…`large-v3-turbo`, `.en` and distil variants) or a GigaAM checkpoint (`v1_ctc`…`v4_rnnt`, `v3_e2e_*`); `GET /models` of the service lists them |

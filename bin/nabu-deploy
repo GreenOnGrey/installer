@@ -538,6 +538,16 @@ main() {
     ensure_plugin_database
   fi
   helm_deploy
+  if [[ $COMPONENT == nabu-plugin-* ]]; then
+    # The registry ConfigMap is read by api and worker at the start: restart them to see the new plugin.
+    local d
+    for d in api worker; do
+      if kc -n "$NS" get "deploy/$d" >/dev/null 2>&1; then
+        kc -n "$NS" rollout restart "deploy/$d" >/dev/null 2>&1 || true
+        kc -n "$NS" rollout status "deploy/$d" --timeout=5m >/dev/null 2>&1 || true
+      fi
+    done
+  fi
   if [[ $COMPONENT == nabu-core ]]; then
     # api reads its environment at the start: a secret changed without a new tag must restart it (R17a).
     restart_stale_env "$NS" nabu-env "$(printf '%s' "$PAYLOAD" | env_fingerprint)" api ||

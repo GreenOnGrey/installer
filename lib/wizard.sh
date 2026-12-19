@@ -195,6 +195,7 @@ wizard_steps() {
   steps+=("Storages" "Observability" "MCP servers")
   [[ ${NABU_MODE:-internal} == internal && ${PRODUCTS:-} == *nabu* ]] && steps+=("Personal space")
   [[ ${NABU_MODE:-internal} == internal && ${PRODUCTS:-} == *nabu* ]] && steps+=("Catalog")
+  [[ ${NABU_MODE:-internal} == internal && ${PRODUCTS:-} == *nabu* ]] && steps+=("Plugins")
   [[ ${NABU_MODE:-internal} == internal ]] && steps+=("Models")
   [[ ${INSTALL_TARGET:-minikube} == minikube ]] && steps+=("Size of minikube")
   steps+=("Summary")
@@ -677,6 +678,23 @@ wizard_catalog() {
   ask_secret NABU_SKILLS_GIT_TOKEN "The token of the repositories of the catalog, Enter if all of them are public" optional
 }
 
+# wizard_plugins — the Nabu plugins installed on the stand (FTR.NAB.PLG-0001): each plugin is a separate service.
+wizard_plugins() {
+  [[ ${NABU_MODE:-internal} == internal && ${PRODUCTS:-} == *nabu* ]] || return 0
+  wizard_section "Plugins"
+  local names=() var name
+  while read -r var; do
+    name=${var#NABU_PLUGIN_}
+    name=${name%_VERSION}
+    names+=("${name,,}")
+  done < <(env_keys "$ROOT/config/versions.env" | grep -E '^NABU_PLUGIN_[A-Z0-9_]+_VERSION$' | sort)
+  say "Nabu plugins are separate services with their own databases: memory (notes, commitments and facts)," \
+    "dashboards (stubs of the future dashboards). Enable them and grant access to groups in the administration" \
+    "after the install."
+  ask NABU_PLUGINS "Plugins to install: ${names[*]// /, } (comma-separated, Enter for none)" \
+    '^([a-z0-9-]+(,[a-z0-9-]+)*)?$' "plugin names separated by commas, such as memory,dashboards"
+}
+
 # wizard_extras — Models and the size of the minikube profile.
 wizard_extras() {
   if [[ $NABU_MODE == internal ]]; then
@@ -834,6 +852,7 @@ cmd_wizard() {
     wizard_mcp
     wizard_space
     wizard_catalog
+    wizard_plugins
     wizard_extras
     err=$(wizard_check) && break
     # The same failure after a second pass is in a key the wizard does not ask about.
