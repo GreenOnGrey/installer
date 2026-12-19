@@ -176,6 +176,23 @@ ghcr_pull() {
 
 secret_get() { kc -n "$1" get secret "$2" -o "jsonpath={.data.$3}" 2>/dev/null | base64 -d 2>/dev/null || true; }
 
+# nabu_sql — run one SQL statement against the core database $PG_DB (FTR.NAB.MEM-0004 cutover).
+# Built-in Postgres (CloudNativePG): through the local socket of the primary pod as superuser;
+# external: psql in a temporary pod with the owner address from nabu-postgres-conn.
+nabu_sql() {
+  local sql=$1 pod uri
+  pod=$(kc -n "$NS_STORAGES" get pods -l cnpg.io/instanceRole=primary -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true)
+  if [[ -n $pod ]]; then
+    printf '%s\n' "$sql" | kc -n "$NS_STORAGES" exec -i "$pod" -c postgres -- psql -v ON_ERROR_STOP=1 -q -U postgres -d "$PG_DB" >/dev/null
+    return
+  fi
+  uri=$(secret_get "$NS" nabu-postgres-conn uri)
+  [[ -n $uri ]] || { warn "nabu-postgres-conn is missing: cannot run SQL on $PG_DB"; return 1; }
+  # shellcheck disable=SC2016 # $URI expands inside the pod
+  { printf '%s\n' "$uri"; printf '%s' "$sql"; } | kc -n "$NS" run "nabu-sql-$RANDOM" --rm -i --restart=Never --quiet \
+    --image=postgres:17-alpine --command -- sh -c 'read -r URI; psql -v ON_ERROR_STOP=1 -q "$URI"' >/dev/null
+}
+
 # ensure_database — the nabu role and database in the Postgres of the stand. Built-in Postgres
 # (CloudNativePG): SQL through the local socket of the primary pod as superuser;
 # external: as the owner account from postgres-conn (needs CREATEDB).
@@ -496,6 +513,34 @@ helm_deploy() {
   REVISION=$(hm status "$COMPONENT" -n "$NS" -o json 2>/dev/null | jq -r '.version // empty')
 }
 
+# CUTOVER_ACTIVE / CUTOVER_DONE guard the abort path: if the cutover rollout fails, api/worker and the
+# old memory tasks are restored before the process exits (FTR.NAB.MEM-0004 R3, R10).
+CUTOVER_ACTIVE=false
+CUTOVER_DONE=false
+CUTOVER_TASKS_PAUSED=false
+
+# cutover_pause_tasks — old memory tasks must not run while the plugin owns the data; they stay paused
+# with pause_kind=migration for rollback and restore.
+cutover_pause_tasks() {
+  nabu_sql "UPDATE scheduled_tasks SET status='paused', pause_kind='migration', pause_reason='memory plugin migration' WHERE kind IN ('memory_collect','memory_digest_day','memory_digest_week') AND status='active';" || return 1
+  CUTOVER_TASKS_PAUSED=true
+}
+
+# cutover_unpause_tasks — rollback of a failed cutover: the old memory tasks run again.
+cutover_unpause_tasks() {
+  [[ $CUTOVER_TASKS_PAUSED == true ]] || return 0
+  nabu_sql "UPDATE scheduled_tasks SET status='active', pause_kind=NULL, pause_reason=NULL WHERE kind IN ('memory_collect','memory_digest_day','memory_digest_week') AND status='paused' AND pause_kind='migration';" || true
+  CUTOVER_TASKS_PAUSED=false
+}
+
+# cutover_abort — undo a failed cutover: resume the old tasks and the core replicas.
+cutover_abort() {
+  [[ $CUTOVER_ACTIVE == true && $CUTOVER_DONE != true ]] || return 0
+  warn "cutover failed: restoring api/worker and the old memory tasks"
+  cutover_unpause_tasks
+  cutover_scale restore
+}
+
 # cutover_scale <replicas> — pause or resume api and worker of Nabu around the memory data migration.
 # The old tables must not change while the job copies them; the replicas come back to the saved values.
 cutover_scale() {
@@ -540,6 +585,7 @@ wait_ready() {
 
 on_exit() {
   local rc=$?
+  cutover_abort
   result "$rc"
   exit "$rc"
 }
@@ -574,9 +620,14 @@ main() {
   if [[ $cutover == true ]]; then
     step cutover
     cutover_scale save
+    CUTOVER_ACTIVE=true
     cutover_scale 0
+    cutover_pause_tasks || fail "$E_DB" "failed to pause the old memory tasks before the data migration"
   fi
   helm_deploy
+  if [[ $cutover == true ]]; then
+    CUTOVER_DONE=true
+  fi
   if [[ $COMPONENT == nabu-plugin-* ]]; then
     if [[ $cutover == true ]]; then
       cutover_scale restore
