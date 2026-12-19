@@ -12,7 +12,7 @@ name: version-pr
 on:
   workflow_call:
     inputs:
-      component: { type: string, required: true }   # nabu-core | nabu-web | nabu-asr | hammurapi-core | hammurapi-web
+      component: { type: string, required: true }   # nabu-core | nabu-web | nabu-asr | nabu-plugin-<id> | hammurapi-core | hammurapi-web
       tag: { type: string, required: true }         # vX.Y.Z, running on production
       app_id: { type: string, default: "" }         # vars.VERSIONS_APP_ID of the caller
       repository: { type: string, default: "" }     # owner/name of the component; the caller by default
@@ -78,6 +78,8 @@ jobs:
             nabu-web) companions=("CHART_VERSION NABU_CHART_VERSION forward") ;;
             # The recogniser is rolled out by its tag too, with the chart its deploy/versions.env pins.
             nabu-asr) companions=("CHART_VERSION NABU_CHART_VERSION forward") ;;
+            # Plugins are separate services with a chart from the same release line.
+            nabu-plugin-*) companions=("CHART_VERSION NABU_CHART_VERSION forward") ;;
             hammurapi-core | hammurapi-web) companions=("CHART_VERSION HAMMURAPI_CHART_VERSION forward") ;;
             *) echo "::error::not a component of the set: $COMPONENT"; exit 1 ;;
           esac

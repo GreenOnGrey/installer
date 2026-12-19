@@ -353,3 +353,17 @@ pg_stub() {
   NABU_S3_BUCKET=old run probe_job_manifest external-check check - - s3
   [[ $output == *'S3_BUCKETS, value: "hammurapi old"'* ]]
 }
+
+@test "FTR.NAB.PLG-0001: NABU_PLUGINS names known plugins only" {
+  NABU_PLUGINS=memory,dashboards
+  run validate_nabu_plugins
+  [ "$status" -eq 0 ]
+  NABU_PLUGINS=memory,unknown
+  run validate_nabu_plugins
+  [ "$status" -eq 2 ]
+  [[ $output == *unknown* ]]
+  NABU_PLUGINS=memory,memory
+  run validate_nabu_plugins
+  [ "$status" -eq 2 ]
+  [[ $output == *twice* ]]
+}

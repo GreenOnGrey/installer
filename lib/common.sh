@@ -447,6 +447,7 @@ validate_config() {
   validate_public_config
   validate_grafana_auth
   validate_mcp_config
+  validate_nabu_plugins
   # FTR.NAB.MEM-0003: speech recognition of Nabu and the personal space of one user
   case ${NABU_ASR:-true} in
     true | false) ;;
@@ -487,6 +488,22 @@ validate_config() {
     die "$E_USAGE" "NABU_MODEL_ADDRESS: a host or an IPv4 address of the model, such as litellm.example.corp, not '$NABU_MODEL_ADDRESS'"
   if [[ ${1:-} == products ]]; then validate_products; fi
   [[ ${VALIDATE_COLLECT:-0} == 1 ]] || die_if_missing
+}
+
+# validate_nabu_plugins — NABU_PLUGINS: known plugin names, no repeats, and every plugin has a version.
+validate_nabu_plugins() {
+  local list=${NABU_PLUGINS:-} p var seen=""
+  [[ -n $list ]] || return 0
+  [[ $list =~ ^[a-z0-9-]+(,[a-z0-9-]+)*$ ]] ||
+    die "$E_USAGE" "NABU_PLUGINS: plugin names separated by commas, such as memory,dashboards, not '$list'"
+  local IFS=,
+  for p in $list; do
+    [[ " $seen " != *" $p "* ]] || die "$E_USAGE" "NABU_PLUGINS: plugin '$p' is named twice"
+    var="NABU_PLUGIN_${p^^}_VERSION"
+    var=${var//-/_}
+    [[ -n ${!var:-} ]] || die "$E_USAGE" "NABU_PLUGINS: unknown plugin '$p' (no $var in config/versions.env)"
+    seen+=" $p"
+  done
 }
 
 # validate_grafana_auth — the sign-in of Grafana (R34): nothing for the local administrator, the GitHub app, or

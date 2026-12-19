@@ -303,7 +303,7 @@ resolve_model_address() {
 # nabu_payload <component> — the stdin of bin/nabu-deploy. Secrets reach jq through the environment.
 nabu_payload() {
   local repo=${NABU_IMAGE_REPO:-ghcr.io/greenongrey}
-  if [[ $1 == nabu-web || $1 == nabu-asr ]]; then
+  if [[ $1 == nabu-web || $1 == nabu-asr || $1 == nabu-plugin-* ]]; then
     jq -cn --arg image "$repo/$1" '{image: $image}'
     return
   fi
@@ -435,6 +435,16 @@ deploy_pair() {
   fi
 }
 
+# nabu_plugins — the selected plugins of NABU_PLUGINS, comma separated.
+nabu_plugins() { tr ',' '\n' <<<"${NABU_PLUGINS:-}" | sed '/^$/d'; }
+
+# nabu_plugin_version <name> — NABU_PLUGIN_<NAME>_VERSION.
+nabu_plugin_version() {
+  local var="NABU_PLUGIN_${1^^}_VERSION"
+  var=${var//-/_}
+  printf '%s' "${!var:-}"
+}
+
 deploy_products() {
   [[ -n $(product_list) ]] || return 0
   step products
@@ -459,6 +469,12 @@ deploy_products() {
       warn "NABU_ASR=false: speech recognition and meeting notes of Nabu are unavailable"
     fi
     deploy_pair nabu-deploy "$(nabu_ns)" nabu "$NABU_CORE_VERSION" "$NABU_WEB_VERSION" "$NABU_CHART_VERSION"
+    local plugin version
+    while read -r plugin; do
+      [[ -n $plugin ]] || continue
+      version=$(nabu_plugin_version "$plugin")
+      deploy_component nabu-deploy "$(nabu_ns)" "nabu-plugin-$plugin" "$version" "$NABU_CHART_VERSION"
+    done < <(nabu_plugins)
   fi
   if has_product hammurapi; then
     # A stopped minikube hid the release from products_preflight.

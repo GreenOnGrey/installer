@@ -452,7 +452,14 @@ helm_deploy() {
   fi
   if [[ $COMPONENT == nabu-plugin-* ]]; then
     local pid=${COMPONENT#nabu-plugin-}
-    args+=(--set-string "pluginId=$pid" --set-string "existingSecret=nabu-plugin-${pid}-secrets")
+    args+=(--set-string "pluginId=$pid" --set-string "existingSecret=nabu-plugin-${pid}-secrets"
+      --set-string "config.NABU_CORE_URL=http://api-internal.${NS}.svc:8081"
+      --set-string "config.NABU_JWKS_URL=https://${API_HOST}.${BASE_DOMAIN}/.well-known/jwks.json"
+      --set-string "config.NABU_PUBLIC_API_URL=https://${API_HOST}.${BASE_DOMAIN}"
+      --set-string "config.PLUGIN_VERSION=$TAG")
+    if [[ $pid == memory && ${NABU_PLUGIN_MIGRATE_DATA:-false} == true ]]; then
+      args+=(--set migrateData.enabled=true --set-string "migrateData.existingSourceSecret=nabu-postgres-conn")
+    fi
     [[ -z $image ]] && fail "$E_HELM" "image repository is required for a plugin"
   fi
   if [[ $COMPONENT == nabu-core ]]; then
@@ -487,6 +494,31 @@ helm_deploy() {
   fi
   wait_product_certificate "$NS" "$COMPONENT"
   REVISION=$(hm status "$COMPONENT" -n "$NS" -o json 2>/dev/null | jq -r '.version // empty')
+}
+
+# cutover_scale <replicas> — pause or resume api and worker of Nabu around the memory data migration.
+# The old tables must not change while the job copies them; the replicas come back to the saved values.
+cutover_scale() {
+  local target=$1 d key var
+  if [[ $1 == save ]]; then
+    for d in api worker; do
+      var="CUTOVER_REPLICAS_${d^^}"
+      printf -v "$var" '%s' "$(kc -n "$NS" get "deploy/$d" -o jsonpath='{.spec.replicas}' 2>/dev/null || echo 1)"
+      [[ -n ${!var} ]] || printf -v "$var" '%s' 1
+    done
+    return 0
+  fi
+  for d in api worker; do
+    if kc -n "$NS" get "deploy/$d" >/dev/null 2>&1; then
+      var="CUTOVER_REPLICAS_${d^^}"
+      if [[ $target == 0 ]]; then
+        kc -n "$NS" scale "deploy/$d" --replicas=0 >/dev/null 2>&1 || true
+      else
+        kc -n "$NS" scale "deploy/$d" --replicas="${!var:-1}" >/dev/null 2>&1 || true
+        kc -n "$NS" rollout status "deploy/$d" --timeout=5m >/dev/null 2>&1 || true
+      fi
+    fi
+  done
 }
 
 wait_ready() {
@@ -534,10 +566,30 @@ main() {
     ensure_database
     ensure_certificate
   fi
+  local cutover=false
   if [[ $COMPONENT == nabu-plugin-* ]]; then
     ensure_plugin_database
+    [[ $COMPONENT == nabu-plugin-memory && ${NABU_PLUGIN_MIGRATE_DATA:-false} == true ]] && cutover=true
+  fi
+  if [[ $cutover == true ]]; then
+    step cutover
+    cutover_scale save
+    cutover_scale 0
   fi
   helm_deploy
+  if [[ $COMPONENT == nabu-plugin-* ]]; then
+    if [[ $cutover == true ]]; then
+      cutover_scale restore
+    fi
+    # The registry ConfigMap is read by api and worker at the start: restart them to see the new plugin.
+    local d
+    for d in api worker; do
+      if kc -n "$NS" get "deploy/$d" >/dev/null 2>&1; then
+        kc -n "$NS" rollout restart "deploy/$d" >/dev/null 2>&1 || true
+        kc -n "$NS" rollout status "deploy/$d" --timeout=5m >/dev/null 2>&1 || true
+      fi
+    done
+  fi
   if [[ $COMPONENT == nabu-core ]]; then
     # api reads its environment at the start: a secret changed without a new tag must restart it (R17a).
     restart_stale_env "$NS" nabu-env "$(printf '%s' "$PAYLOAD" | env_fingerprint)" api ||
