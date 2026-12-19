@@ -1,0 +1,45 @@
+{{- if and .Values.migrate.enabled .Values.migrateData.enabled }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "plugin.name" . }}-verify-data
+  labels:
+    {{- include "plugin.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "10"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 3600
+  template:
+    metadata:
+      labels:
+        {{- include "plugin.labels" . | nindent 8 }}
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext: { runAsNonRoot: true, runAsUser: 1000, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: verify-data
+          image: {{ include "plugin.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: ["verify-data"]
+          envFrom:
+            - secretRef: { name: {{ .Values.existingSecret | required "existingSecret is required" }} }
+          env:
+            - { name: NABU_PLUGIN_ID, value: {{ .Values.pluginId | quote }} }
+            - name: SOURCE_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.migrateData.existingSourceSecret | required "migrateData.existingSourceSecret is required" }}
+                  key: {{ .Values.migrateData.sourceSecretKey | default "uri" }}
+            {{- range $k, $v := .Values.config }}
+            - { name: {{ $k }}, value: {{ $v | quote }} }
+            {{- end }}
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          resources: {{- toYaml .Values.resources | nindent 12 }}
+{{- end }}

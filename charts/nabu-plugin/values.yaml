@@ -8,8 +8,9 @@ migrate:
   enabled: true
   command: ["migrate"]
 migrateData:
-  enabled: false       # memory plugin: copy the memory tables from the core database with the ledger
+  enabled: false       # memory plugin: copy the memory tables from the core database, verify and keep the ledger
   existingSourceSecret: nabu-postgres-conn
+  sourceSecretKey: uri
 resources:
   requests: { cpu: 50m, memory: 128Mi }
   limits: { cpu: "1", memory: 512Mi }
