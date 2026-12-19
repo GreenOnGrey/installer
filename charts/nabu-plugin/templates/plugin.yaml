@@ -94,3 +94,25 @@ spec:
     app.kubernetes.io/name: nabu-plugin
     app.kubernetes.io/instance: {{ .Release.Name }}
   ports: [{ name: http, port: 8080, targetPort: http }]
+
+{{- if and .Values.ui.enabled .Values.publicBaseDomain }}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "plugin.name" . }}-ui
+  labels:
+    {{- include "plugin.labels" . | nindent 4 }}
+spec:
+  ingressClassName: {{ .Values.ingressClassName | default "traefik" }}
+  rules:
+    - host: {{ printf "%s.%s" .Values.hosts.web .Values.publicBaseDomain | quote }}
+      http:
+        paths:
+          - path: {{ printf "/plugins/%s/ui" .Values.pluginId | quote }}
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "plugin.name" . }}
+                port: { name: http }
+{{- end }}

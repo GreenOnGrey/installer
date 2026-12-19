@@ -11,3 +11,10 @@ resources:
   requests: { cpu: 50m, memory: 128Mi }
   limits: { cpu: "1", memory: 512Mi }
 config: {}
+
+# Static UI assets are served by the plugin under <pluginId>/ui on the web host.
+ui:
+  enabled: true
+publicBaseDomain: ""
+hosts: { web: nabu, api: nabu-api }
+ingressClassName: traefik
