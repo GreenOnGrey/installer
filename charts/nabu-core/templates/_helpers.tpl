@@ -34,6 +34,7 @@ app.kubernetes.io/component: {{ .component }}
 {{- define "nabu.env" -}}
 envFrom:
   - configMapRef: { name: {{ .Values.existingSecrets.configMap }} }
+  - configMapRef: { name: nabu-plugins, optional: true }
   - secretRef: { name: {{ .Values.existingSecrets.config }} }
   # FTR.NAB.CHAT-0003 tech §9.4: addresses of preview converters; the stand creates the secret
   # with MCP_DOCGEN, and without it office file preview is off.
