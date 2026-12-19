@@ -72,7 +72,8 @@ parse_args() {
     esac
     shift
   done
-  case $COMPONENT in nabu-asr | nabu-core | nabu-web) ;; *) usage ;; esac
+  case $COMPONENT in nabu-asr | nabu-core | nabu-web | nabu-plugin-[a-z0-9]*) ;; *) usage ;; esac
+  [[ $COMPONENT =~ ^nabu-plugin-[a-z0-9][a-z0-9-]*$ ]] || [[ $COMPONENT != nabu-plugin-* ]] || usage
   [[ $TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "$E_USAGE" "tag '$TAG' is not in the format vX.Y.Z"
   [[ $CHART_VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "$E_USAGE" "chart version '$CHART_VERSION' is not in the format X.Y.Z"
 }
@@ -129,6 +130,10 @@ check_order() {
   fi
   # FTR.NAB.MEM-0003: the recogniser goes first, so its own first run is not the first install of Nabu.
   if [[ $COMPONENT == nabu-asr ]] && hm status nabu-asr -n "$NS" >/dev/null 2>&1; then
+    FIRST_INSTALL=false
+  fi
+  if [[ $COMPONENT == nabu-plugin-* ]]; then
+    hm status nabu-core -n "$NS" >/dev/null 2>&1 || fail "$E_NO_CORE" "roll out nabu-core before a plugin"
     FIRST_INSTALL=false
   fi
 }
@@ -214,6 +219,57 @@ ensure_database() {
        uri: "postgresql://\($u):\($p | @uri)@\($h):\($port)/\($db)?sslmode=\($ssl)"}}' | apply_json ||
     fail "$E_SECRETS" "failed to write nabu-postgres-conn"
   ok "database $PG_DB and user $PG_ROLE"
+}
+
+# ensure_plugin_database — a plugin owns its database and role (FTR.NAB.PLG-0001 R1, R3).
+ensure_plugin_database() {
+  step database
+  local pid=${COMPONENT#nabu-plugin-}
+  pid=${pid//-/_}
+  local role="nabu_${pid}" db="nabu_${pid}" sec="nabu-plugin-${COMPONENT#nabu-plugin-}-secrets"
+  local pw pod sql secret host port sslmode uri
+  pw=$(secret_get "$NS" "$sec" password)
+  [[ -n $pw ]] || pw=$(openssl rand -hex 24)
+  secret=$(secret_get "$NS" "$sec" PLUGIN_SECRET)
+  [[ -n $secret ]] || secret=$(gen_secret)
+  sql=$(printf "SELECT 'CREATE ROLE %s LOGIN' WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '%s')\\gexec\nALTER ROLE %s WITH LOGIN PASSWORD '%s';\nGRANT %s TO CURRENT_USER;\nSELECT 'CREATE DATABASE %s OWNER %s' WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = '%s')\\gexec\n" \
+    "$role" "$role" "$role" "$pw" "$role" "$db" "$role" "$db")
+  pod=$(kc -n "$NS_STORAGES" get pods -l cnpg.io/instanceRole=primary -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true)
+  if [[ -n $pod ]]; then
+    printf '%s' "$sql" | kc -n "$NS_STORAGES" exec -i "$pod" -c postgres -- psql -v ON_ERROR_STOP=1 -q -U postgres -d postgres >/dev/null ||
+      fail "$E_DB" "failed to create database $db in $NS_STORAGES/$pod"
+    printf 'CREATE EXTENSION IF NOT EXISTS vector;\n' | kc -n "$NS_STORAGES" exec -i "$pod" -c postgres -- psql -v ON_ERROR_STOP=1 -q -U postgres -d "$db" >/dev/null 2>&1 || true
+  else
+    uri=$(secret_get "$NS_STORAGES" postgres-conn uri)
+    [[ -n $uri ]] || fail "$E_DB" "$NS_STORAGES/postgres-conn does not exist"
+    # shellcheck disable=SC2016
+    { printf '%s\n' "$uri"; printf '%s' "$sql"; } | kc -n "$NS" run "nabu-plugin-db-$RANDOM" --rm -i --restart=Never --quiet \
+      --image=postgres:17-alpine --command -- sh -c 'read -r URI; psql -v ON_ERROR_STOP=1 -q "$URI"' >/dev/null ||
+      fail "$E_DB" "failed to create database $db"
+  fi
+  host=$(secret_get "$NS_STORAGES" postgres-conn host)
+  port=$(secret_get "$NS_STORAGES" postgres-conn port)
+  sslmode=$(secret_get "$NS_STORAGES" postgres-conn sslmode)
+  local dburi
+  dburi="postgresql://${role}:${pw}@${host}:${port}/${db}?sslmode=${sslmode:-disable}"
+  jq -cn --arg ns "$NS" --arg name "$sec" --arg db "$db" --arg pw "$pw" --arg sec "$secret" --arg uri "$dburi" '
+    {apiVersion: "v1", kind: "Secret", type: "Opaque",
+     metadata: {name: $name, namespace: $ns, labels: {"app.kubernetes.io/managed-by": "nabu-deploy"}},
+     stringData: {DATABASE_URL: $uri, PLUGIN_SECRET: $sec, password: $pw, database: $db}}' | apply_json ||
+    fail "$E_SECRETS" "failed to write $sec"
+  # register the plugin in the core registry ConfigMap (PLUGINS env)
+  local cm pidold
+  pidold=${COMPONENT#nabu-plugin-}
+  cm=$(kc -n "$NS" get configmap nabu-plugins -o jsonpath='{.data.PLUGINS}' 2>/dev/null || true)
+  [[ -n $cm ]] || cm='[]'
+  printf '%s' "$cm" | jq -c --arg id "$pidold" --arg url "http://nabu-plugin-${pidold}.${NS}.svc:8080" --arg secret "$secret" '
+    map(select(.id != $id)) + [{id: $id, name: $id, url: $url, secret: $secret}]' >"/tmp/nabu-plugins.$$" || fail "$E_SECRETS" "invalid nabu-plugins registry"
+  jq -cn --arg ns "$NS" --rawfile p "/tmp/nabu-plugins.$$" '
+    {apiVersion: "v1", kind: "ConfigMap",
+     metadata: {name: "nabu-plugins", namespace: $ns, labels: {"app.kubernetes.io/managed-by": "nabu-deploy"}},
+     data: {PLUGINS: $p}}' | apply_json || fail "$E_SECRETS" "failed to write nabu-plugins"
+  rm -f "/tmp/nabu-plugins.$$"
+  ok "plugin database $db and registry entry $pidold"
 }
 
 # copy_storages — kafka-conn as is; s3-conn with the bucket nabu (nabu-core creates it at start on the
@@ -344,6 +400,7 @@ diagnostics() {
   kc -n "$NS" logs job/nabu-migrate --tail=500 >"$dir/migrate.log" 2>&1 || true
   local deploys=(api worker agent relay web)
   [[ $COMPONENT == nabu-asr ]] && deploys=("$COMPONENT-live" "$COMPONENT-batch")
+  [[ $COMPONENT == nabu-plugin-* ]] && deploys=("$COMPONENT")
   for d in "${deploys[@]}"; do
     kc -n "$NS" logs "deploy/$d" --all-containers --tail=300 >"$dir/$d.log" 2>&1 || true
   done
@@ -363,7 +420,9 @@ helm_deploy() {
   # answers (FTR.NAB.MEM-0003 tech §2): Helm waits longer than for a service that starts at once.
   timeout=${HELM_TIMEOUT:-10m}
   [[ $COMPONENT == nabu-asr && -z ${HELM_TIMEOUT:-} ]] && timeout=45m
-  args=(upgrade --install "$COMPONENT" "$CHART_REPO/$COMPONENT" --version "$CHART_VERSION"
+  local chart=${COMPONENT}
+  [[ $COMPONENT == nabu-plugin-* ]] && chart=nabu-plugin
+  args=(upgrade --install "$COMPONENT" "$CHART_REPO/$chart" --version "$CHART_VERSION"
     -n "$NS" --set-string "image.tag=$TAG"
     --atomic --wait --timeout "$timeout")
   if [[ $COMPONENT != nabu-asr ]]; then
@@ -390,6 +449,11 @@ helm_deploy() {
       --set-string "jobs.storageNamespace=$([[ ${S3_MODE:-internal} == internal ]] && echo "$NS_STORAGES")"
       # Only the api and the worker of this namespace reach the recogniser (network policy).
       --set-string "nabuNamespace=$NS")
+  fi
+  if [[ $COMPONENT == nabu-plugin-* ]]; then
+    local pid=${COMPONENT#nabu-plugin-}
+    args+=(--set-string "pluginId=$pid" --set-string "existingSecret=nabu-plugin-${pid}-secrets")
+    [[ -z $image ]] && fail "$E_HELM" "image repository is required for a plugin"
   fi
   if [[ $COMPONENT == nabu-core ]]; then
     local pi
@@ -430,6 +494,7 @@ wait_ready() {
   local d deploys=(web)
   [[ $COMPONENT == nabu-core ]] && deploys=(api worker agent relay)
   [[ $COMPONENT == nabu-asr ]] && deploys=("$COMPONENT-live" "$COMPONENT-batch")
+  [[ $COMPONENT == nabu-plugin-* ]] && deploys=("$COMPONENT")
   for d in "${deploys[@]}"; do
     # A lane of nabu-asr may be disabled in the chart; the others always exist.
     kc -n "$NS" get "deploy/$d" >/dev/null 2>&1 || continue
@@ -468,6 +533,9 @@ main() {
     sync_core_config
     ensure_database
     ensure_certificate
+  fi
+  if [[ $COMPONENT == nabu-plugin-* ]]; then
+    ensure_plugin_database
   fi
   helm_deploy
   if [[ $COMPONENT == nabu-core ]]; then
