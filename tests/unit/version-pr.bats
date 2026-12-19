@@ -13,7 +13,7 @@ setup() {
   git init -q --bare "$W/origin.git"
   git init -q -b main "$W/installer"
   mkdir -p "$W/installer/config"
-  printf 'NABU_CORE_VERSION=v0.3.5\nNABU_WEB_VERSION=v0.3.4\nNABU_CHART_VERSION=0.3.0\nNABU_PI_VERSION=1.5.0\n' >"$W/installer/config/versions.env"
+  printf 'NABU_CORE_VERSION=v0.3.5\nNABU_WEB_VERSION=v0.3.4\nNABU_CHART_VERSION=0.3.0\nNABU_PI_VERSION=1.5.0\nNABU_PLUGIN_MEMORY_VERSION=v0.1.0\n' >"$W/installer/config/versions.env"
   git -C "$W/installer" add -A
   git -C "$W/installer" -c user.name=t -c user.email=t@example.com commit -q -m init
   git -C "$W/installer" remote add origin "$W/origin.git"
@@ -88,6 +88,20 @@ branch_file() { git -C "$W/installer" show "origin/$1:config/versions.env"; }
   pr nabu-web v0.3.5
   branch_file versions/nabu-web-v0.3.5 | grep -qx 'NABU_CHART_VERSION=0.4.0'
   branch_file versions/nabu-web-v0.3.5 | grep -qx 'NABU_PI_VERSION=1.5.0'
+}
+
+@test "R25: a plugin release opens a PR for its own NABU_PLUGIN_<ID>_VERSION and moves the chart forward" {
+  printf 'DEPLOY_WORKFLOW_REF=v0.1.7\nCHART_VERSION=0.4.0\n' >"$PINNED"
+  pr nabu-plugin-memory v0.2.0
+  [ "$status" -eq 0 ]
+  grep -q ' versions/nabu-plugin-memory-v0.2.0 ' "$PRS"
+  branch_file versions/nabu-plugin-memory-v0.2.0 | grep -qx 'NABU_PLUGIN_MEMORY_VERSION=v0.2.0'
+  branch_file versions/nabu-plugin-memory-v0.2.0 | grep -qx 'NABU_CHART_VERSION=0.4.0'
+  branch_file versions/nabu-plugin-memory-v0.2.0 | grep -qx 'NABU_CORE_VERSION=v0.3.5'
+  # A plugin name that has no version line in the set is refused.
+  pr nabu-plugin-unknown v0.1.0
+  [ "$status" -ne 0 ]
+  [[ $output == *"exactly one line"* ]]
 }
 
 @test "R25: a PR of a neighbour merged meanwhile: the branch is rebuilt on the new main" {
