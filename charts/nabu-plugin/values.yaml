@@ -7,6 +7,9 @@ existingSecret: ""       # DATABASE_URL, PLUGIN_SECRET
 migrate:
   enabled: true
   command: ["migrate"]
+migrateData:
+  enabled: false       # memory plugin: copy the memory tables from the core database with the ledger
+  existingSourceSecret: nabu-postgres-conn
 resources:
   requests: { cpu: 50m, memory: 128Mi }
   limits: { cpu: "1", memory: 512Mi }

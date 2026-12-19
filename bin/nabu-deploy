@@ -457,6 +457,9 @@ helm_deploy() {
       --set-string "config.NABU_JWKS_URL=https://${API_HOST}.${BASE_DOMAIN}/.well-known/jwks.json"
       --set-string "config.NABU_PUBLIC_API_URL=https://${API_HOST}.${BASE_DOMAIN}"
       --set-string "config.PLUGIN_VERSION=$TAG")
+    if [[ $pid == memory && ${NABU_PLUGIN_MIGRATE_DATA:-false} == true ]]; then
+      args+=(--set migrateData.enabled=true --set-string "migrateData.existingSourceSecret=nabu-postgres-conn")
+    fi
     [[ -z $image ]] && fail "$E_HELM" "image repository is required for a plugin"
   fi
   if [[ $COMPONENT == nabu-core ]]; then
