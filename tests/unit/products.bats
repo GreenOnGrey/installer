@@ -430,6 +430,22 @@ hammurapi_github() {
     "deploy nabu-asr $NABU_ASR_VERSION deploy nabu-core $NABU_CORE_VERSION deploy nabu-web $NABU_WEB_VERSION deploy hammurapi-core $HAMMURAPI_CORE_VERSION deploy hammurapi-web $HAMMURAPI_WEB_VERSION " ]
 }
 
+@test "FTR.NAB.MEM-0004 R3: a memory data migration puts the memory plugin before the core, then installs the rest" {
+  nabu_github
+  hm() { return 1; }
+  state_data() { echo '{}'; }
+  apply_stdin() { cat >/dev/null; }
+  kc() { [[ "$*" == *"get secret product-inputs"* ]] && echo '{"data":{}}'; return 0; }
+  secret_key() { return 1; }
+  fake_deploy 'echo "{\"status\":\"success\"}"'
+  CONFIG_FILE=/dev/null
+  NABU_PLUGINS=memory,dashboards NABU_PLUGIN_MIGRATE_DATA=true
+  run deploy_products
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$(grep -o 'deploy [a-z-]* v[0-9.]*' "$CALLS" | tr '\n' ' ')" = \
+    "deploy nabu-asr $NABU_ASR_VERSION deploy nabu-plugin-memory $NABU_PLUGIN_MEMORY_VERSION deploy nabu-core $NABU_CORE_VERSION deploy nabu-web $NABU_WEB_VERSION deploy nabu-plugin-dashboards $NABU_PLUGIN_DASHBOARDS_VERSION " ]
+}
+
 @test "R11: switching to an external Nabu needs its secret: the generated one of the internal Nabu does not count" {
   hammurapi_github
   PRODUCTS=hammurapi NABU_MODE=external NABU_URL=https://nabu-api.other.example NABU_CLIENT_ID=ham

@@ -23,6 +23,30 @@ The config file `/etc/greenongrey/installer.env` stays where it is, and secrets 
 
 A failed service stops the update. Nothing is rolled back. The JSON result lists what was `updated`, what `failed` and what was `skipped`. Fix the cause and run `update` again.
 
+## Nabu plugins on an old installation
+
+The memory plugin owns the memory tables of an old Nabu: the installer copies them out of the core
+database before the core contract migration drops them. To install the plugins onto an old
+installation that still keeps memory in the core database:
+
+1. Put the plugins into the config file `/etc/greenongrey/installer.env` and turn the one-off
+   migration on:
+
+   ```sh
+   NABU_PLUGINS=memory,dashboards
+   NABU_PLUGIN_MIGRATE_DATA=true
+   ```
+
+2. Run `./installer/installer update`. The installer first creates the plugin database and rolls out
+   the memory plugin: `bin/nabu-deploy` pauses the old memory tasks and the core `api` and `worker`,
+   the chart hooks `migrate-data` and `verify-data` copy and verify the tables, and then the core is
+   scaled back. Only after the copy is verified does the installer update `nabu-core` and `nabu-web`
+   (their contract migration `0045` removes the old tables) and roll out the other selected plugins.
+   A failed copy or checksum stops the update before the core changes; the old tables stay intact.
+3. After a successful update set `NABU_PLUGIN_MIGRATE_DATA=false` (or remove the line) and run
+   `./installer/installer update` again if other changes are needed. Fresh installations and stands
+   already migrated leave the switch off.
+
 ## Resources of the profile
 
 When the profile has other resources than the configuration, the plan names the difference and `update` asks whether to apply the configured CPU and memory: the stand stops and starts again, while its existing container, profile directory and data stay ([minikube.md](minikube.md#size-of-the-profile)). `--resize` answers yes without a question; without a terminal and without `--resize` the profile keeps its resources and the checks show a warning. The same question is asked by `install`. The recorded `MK_DISK` is not changed by a resize. Back up first: a failure after the restart is not rolled back automatically.
