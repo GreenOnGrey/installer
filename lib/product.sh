@@ -468,10 +468,21 @@ deploy_products() {
     else
       warn "NABU_ASR=false: speech recognition and meeting notes of Nabu are unavailable"
     fi
+    # FTR.NAB.MEM-0004 R3, R10: an old installation keeps the memory tables in the core database until
+    # the memory plugin copies them. The migration rollout therefore puts the plugin before the core,
+    # whose contract migration 0045 drops the old tables; a failed migration stops the update before
+    # the core changes. A fresh install or an already migrated stand leaves the switch off.
+    local plugin version migrated_memory=false
+    if [[ ${NABU_PLUGIN_MIGRATE_DATA:-false} == true ]] && nabu_plugins | grep -qx memory; then
+      version=$(nabu_plugin_version memory)
+      [[ -n $version ]] || die "$E_USAGE" "NABU_PLUGIN_MIGRATE_DATA=true needs NABU_PLUGIN_MEMORY_VERSION in config/versions.env"
+      deploy_component nabu-deploy "$(nabu_ns)" nabu-plugin-memory "$version" "$NABU_CHART_VERSION"
+      migrated_memory=true
+    fi
     deploy_pair nabu-deploy "$(nabu_ns)" nabu "$NABU_CORE_VERSION" "$NABU_WEB_VERSION" "$NABU_CHART_VERSION"
-    local plugin version
     while read -r plugin; do
       [[ -n $plugin ]] || continue
+      [[ $migrated_memory == true && $plugin == memory ]] && continue
       version=$(nabu_plugin_version "$plugin")
       deploy_component nabu-deploy "$(nabu_ns)" "nabu-plugin-$plugin" "$version" "$NABU_CHART_VERSION"
     done < <(nabu_plugins)
