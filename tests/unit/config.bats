@@ -367,3 +367,30 @@ pg_stub() {
   [ "$status" -eq 2 ]
   [[ $output == *twice* ]]
 }
+
+@test "RES-06 (U): the Kafka probe reads from the earliest retained offset and names the last kcat line" {
+  stub kcat '
+echo "% Reading configuration from file /tmp/kcat.conf" >&2
+case "$*" in
+  *" -P "*) cat >/dev/null; exit 0 ;;
+  *" -C "*) echo "$PROBE_ID"; exit 0 ;;
+esac'
+  export KAFKA_bootstrap_servers=k:9092 KAFKA_security_protocol=PLAINTEXT KAFKA_sasl_mechanism="" MODE=full PROBE_ID=id1
+  run sh -c "$KAFKA_PROBE"
+  [ "$status" -eq 0 ]
+  [[ $output == *"Kafka: write and read ok"* ]]
+  called "kcat -F /tmp/kcat.conf -C -t installer-probe -o -20 -X auto.offset.reset=earliest -e -q -m 15"
+}
+
+@test "RES-06 (U): a Kafka readback failure names the kcat error, not the config note" {
+  stub kcat '
+case "$*" in
+  *" -P "*) cat >/dev/null; exit 0 ;;
+  *" -C "*) echo "% Reading configuration from file /tmp/kcat.conf" >&2; echo "% ERROR: Broker transport failure" >&2; exit 0 ;;
+esac'
+  export KAFKA_bootstrap_servers=k:9092 KAFKA_security_protocol=PLAINTEXT KAFKA_sasl_mechanism="" MODE=full PROBE_ID=id1
+  run sh -c "$KAFKA_PROBE"
+  [ "$status" -eq 1 ]
+  [[ $output == *"Kafka: the written message was not read back % ERROR: Broker transport failure"* ]]
+  [[ $output != *"Reading configuration"* ]]
+}

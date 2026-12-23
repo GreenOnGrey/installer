@@ -156,16 +156,20 @@ if [ "$KAFKA_sasl_mechanism" = OAUTHBEARER ]; then
   echo "Kafka: OAUTHBEARER, only the TCP connection was checked"; exit 0
 fi
 if [ "$MODE" = check ]; then
-  kcat -F "$conf" -L -m 15 >/dev/null 2>/tmp/err || { echo "Kafka: $KAFKA_bootstrap_servers is unreachable: $(head -1 /tmp/err)"; exit 1; }
+  kcat -F "$conf" -L -m 15 >/dev/null 2>/tmp/err || { echo "Kafka: $KAFKA_bootstrap_servers is unreachable: $(tail -1 /tmp/err)"; exit 1; }
   exit 0
 fi
 i=0
 until echo "$PROBE_ID" | kcat -F "$conf" -P -t '"$PROBE_TOPIC"' -m 15 2>/tmp/err; do
-  i=$((i+1)); [ $i -ge 6 ] && { echo "Kafka: write failed: $(head -1 /tmp/err)"; exit 1; }
+  i=$((i+1)); [ $i -ge 6 ] && { echo "Kafka: write failed: $(tail -1 /tmp/err)"; exit 1; }
   sleep 5
 done
-kcat -F "$conf" -C -t '"$PROBE_TOPIC"' -o -20 -e -q -m 15 2>/tmp/err | grep -q "$PROBE_ID" ||
-  { echo "Kafka: the written message was not read back $(head -1 /tmp/err)"; exit 1; }
+# -o -20 counts from the end of the log: when the topic has fewer retained
+# messages the start falls before the earliest offset, and librdkafka with the
+# default auto.offset.reset=latest skips everything and exits at EOF. Read the
+# retained tail from earliest instead.
+kcat -F "$conf" -C -t '"$PROBE_TOPIC"' -o -20 -X auto.offset.reset=earliest -e -q -m 15 2>/tmp/err | grep -q "$PROBE_ID" ||
+  { echo "Kafka: the written message was not read back $(tail -1 /tmp/err)"; exit 1; }
 echo "Kafka: write and read ok"'
 
 readonly S3_PROBE='
