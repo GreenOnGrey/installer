@@ -16,7 +16,7 @@ Consumers see the same stable addresses and secrets in the namespace `storages` 
 
 Postgres 18 (CloudNativePG, one instance), Kafka 4 (Strimzi, KRaft, one broker) and SeaweedFS (S3, one pod) run in the cluster with volumes of `PG_STORAGE`, `KAFKA_STORAGE` and `S3_STORAGE`. Their passwords are generated on the first `install` and kept only in Kubernetes secrets.
 
-The built-in Postgres gets 2 GiB of memory with its parameters tuned for that limit (FTR.INFRA.INST-0001 R35): the default 512 MiB killed the container with `OOMKilled` under the writes of the memory collector of Nabu. A restart of the container raises the Grafana alert `StandPostgresRestarted`.
+The built-in Postgres gets 2 GiB of memory with its parameters tuned for that limit: the default 512 MiB killed the container with `OOMKilled` under the writes of the memory collector of Nabu. A restart of the container raises the Grafana alert `StandPostgresRestarted`.
 
 They are single instances without high availability and without backups of their own.
 
@@ -56,7 +56,7 @@ An example with Google Cloud (Cloud SQL, Managed Service for Apache Kafka, Cloud
 - VictoriaMetrics, keeping metrics for `VM_RETENTION`;
 - VictoriaLogs, keeping logs for `VL_RETENTION`;
 - vmagent with kube-state-metrics and node-exporter;
-- Vector, which collects the logs of all pods; the level of a line (`level`) is a field of its own, so the Grafana datasource classifies and filters by it (FTR.INFRA.INST-0001 R36);
+- Vector, which collects the logs of all pods; the level of a line (`level`) is a field of its own, so the Grafana datasource classifies and filters by it;
 - Grafana, with its dashboards and alert rules.
 
 `OBSERVABILITY=false` installs none of them and removes them if they are installed. The volumes of metrics and logs stay; the data of Grafana is deleted.

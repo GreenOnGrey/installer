@@ -107,8 +107,8 @@ All Hammurapi configuration lives in secrets and variables of the **organization
 | `HAMMURAPI_GITHUB_APP_ID`, `HAMMURAPI_GITHUB_CLIENT_ID` | GitHub App |
 | `HAMMURAPI_SPEC_REPO` | `GreenOnGrey/hammurapi-spec` |
 | `HAMMURAPI_BOOTSTRAP_ADMINS` | login of the stand's owner, the first global administrator |
-| `AUTO_DEPLOY` | `false`: Hammurapi drives the rollout by tag (R23); build and scan continue |
-| `VERSIONS_APP_ID` | the GitHub App that opens the PR of the version in `installer` after a rollout to production (FTR.INFRA.INST-0001 R25); the same for Nabu |
+| `AUTO_DEPLOY` | `false`: Hammurapi drives the rollout by tag; build and scan continue |
+| `VERSIONS_APP_ID` | the GitHub App that opens the PR of the version in `installer` after a rollout to production; the same for Nabu |
 
 **Secrets:**
 
@@ -143,9 +143,9 @@ The site's own domain is set not on the stand but in the repository `landing` (t
 | What | How |
 |---|---|
 | Rollout by tag | a tag push: lint ∥ test → build → scan → deploy |
-| Manual rollout or rollback (R9) | Actions → release → Run workflow, `ref` = the tag; no rebuild, the signature is verified |
-| Run by the contract of `FTR.HMR.CMN-0002` (R22) | Hammurapi calls `workflow_dispatch` with `service`, `ref`, `environment`, `run_id`, `callback_url`; webhooks `started` and `success`/`failure` |
-| Turning off automatic rollout (R23) | the variable `AUTO_DEPLOY=false` |
+| Manual rollout or rollback | Actions → release → Run workflow, `ref` = the tag; no rebuild, the signature is verified |
+| Run by the CI contract | Hammurapi calls `workflow_dispatch` with `service`, `ref`, `environment`, `run_id`, `callback_url`; webhooks `started` and `success`/`failure` |
+| Turning off automatic rollout | the variable `AUTO_DEPLOY=false` |
 
 In Hammurapi (Administration → Deploy → production), for rolling out itself: type `github-actions`, workflow `release.yml`, `ref` is `{ref}`, parameters `service={service}`, `ref={ref}`, `environment={environment}`, `run_id={run_id}`, `callback_url={callback_url}`.
 

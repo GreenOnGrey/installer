@@ -78,7 +78,7 @@ public_prepare() {
   PUBLIC_DOMAIN=$(public_domain "$PUBLIC_IP_RESOLVED")
   log "base domain: $PUBLIC_DOMAIN (external IP $PUBLIC_IP_RESOLVED)"
   if [[ -z ${PUBLIC_BASE_DOMAIN:-} ]]; then
-    warn "no PUBLIC_BASE_DOMAIN: $PUBLIC_DOMAIN is a fallback. Let's Encrypt limits certificates per registered domain, and all of sslip.io shares one limit, so issuance may fail for days: set a domain of your own (R18)"
+    warn "no PUBLIC_BASE_DOMAIN: $PUBLIC_DOMAIN is a fallback. Let's Encrypt limits certificates per registered domain, and all of sslip.io shares one limit, so issuance may fail for days: set a domain of your own"
   fi
   check_dns "the machine"
 }

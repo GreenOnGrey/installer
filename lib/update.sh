@@ -81,6 +81,7 @@ version_lt() {
 downgrade_safe_to() {
   local chart version
   case $1 in
+    nabu-plugin-*) chart=$CHART_REPO_BASE/nabu-plugin version=$NABU_CHART_VERSION ;;
     nabu-*) chart=$CHART_REPO_BASE/$1 version=$NABU_CHART_VERSION ;;
     hammurapi-*) chart=$CHART_REPO_BASE/$1 version=$HAMMURAPI_CHART_VERSION ;;
     mcp-servers) chart=$MCP_CHART_REPO version=$MCP_CHART_VERSION ;;
@@ -94,45 +95,80 @@ downgrade_safe_to() {
 }
 CHART_REPO_BASE=${CHART_REPO_BASE:-oci://ghcr.io/greenongrey/charts}
 
-# update_plan — service, installed (- if none) and target version of each service of this install,
-# tab-separated: read with IFS=tab collapses empty fields, so none is "-".
+# update_plugin_names — Nabu plugins selected in NABU_PLUGINS or already recorded as installed.
+update_plugin_names() {
+  local plugin seen=" " recorded installed_plugins
+  while read -r plugin; do
+    [[ -n $plugin && $seen != *" $plugin "* ]] || continue
+    seen+="$plugin "
+    printf '%s\n' "$plugin"
+  done < <(nabu_plugins)
+  recorded=$(recorded_products) || return 1
+  installed_plugins=$(jq -r 'keys[] | select(startswith("nabu-plugin-")) | sub("^nabu-plugin-"; "")' <<<"$recorded") || return 1
+  while read -r plugin; do
+    [[ -n $plugin && $seen != *" $plugin "* ]] || continue
+    seen+="$plugin "
+    printf '%s\n' "$plugin"
+  done <<<"$installed_plugins"
+}
+
+# update_plan — service, installed (- if none) and target version of each service and Nabu plugin
+# of this install, tab-separated: read with IFS=tab collapses empty fields, so none is "-".
 update_plan() {
-  local service var
+  local service var installed plugin target plugins
   for service in "${UPDATE_SERVICES[@]}"; do
     service_enabled "$service" || continue
     [[ -z $UPDATE_SERVICE || $UPDATE_SERVICE == "$service" ]] || continue
     var=${SERVICE_VERSION_VAR[$service]}
-    local installed
     installed=$(installed_version "$service")
     printf '%s\t%s\t%s\n' "$service" "${installed:--}" "${!var}"
   done
+  if has_product nabu; then
+    plugins=$(update_plugin_names) || exit
+    while read -r plugin; do
+      [[ -n $plugin ]] || continue
+      service="nabu-plugin-$plugin"
+      [[ -z $UPDATE_SERVICE || $UPDATE_SERVICE == "$service" ]] || continue
+      installed=$(installed_version "$service")
+      if nabu_plugins | grep -Fxq "$plugin"; then
+        target=$(nabu_plugin_version "$plugin")
+      else
+        target=$installed
+      fi
+      [[ -n $installed || -n $target ]] || continue
+      printf '%s\t%s\t%s\n' "$service" "${installed:--}" "${target:--}"
+    done <<<"$plugins"
+  fi
 }
 
 # check_downgrades <plan> — R23: a version below the running one needs the consent of the chart (code 2).
 check_downgrades() {
-  local service installed target safe refused=()
+  local service installed target safe refused=() plugin_refused=0 hint
   while IFS=$'\t' read -r service installed target; do
     [[ -n $service && $installed != - ]] && version_lt "$target" "$installed" || continue
     safe=$(downgrade_safe_to "$service") || exit
     if [[ -z $safe ]] || version_lt "$target" "$safe"; then
       refused+=("$service $installed → $target")
+      [[ $service == nabu-plugin-* ]] && plugin_refused=1
     fi
   done <<<"$1"
   ((${#refused[@]} == 0)) && return 0
-  die "$E_USAGE" "going back is not allowed by the charts (annotation $DOWNGRADE_ANNOTATION): ${refused[*]}; keep the running version with update <service> --to <it>; nothing was changed"
+  hint="update <service> --to <it>"
+  ((plugin_refused)) && hint+=" or remove the plugin from NABU_PLUGINS"
+  die "$E_USAGE" "going back is not allowed by the charts (annotation $DOWNGRADE_ANNOTATION): ${refused[*]}; keep the running version with $hint; nothing was changed"
 }
 
 print_plan() {
   local service installed target stand
   stand=$(version_data | jq -r '.tag // "not recorded"')
-  printf '\n%-16s %-14s %s\n' Service Installed Target
-  printf '%-16s %-14s %s\n' stand "$stand" "$(installer_version)"
+  printf '\n%-24s %-14s %s\n' Service Installed Target
+  printf '%-24s %-14s %s\n' stand "$stand" "$(installer_version)"
   while IFS=$'\t' read -r service installed target; do
     [[ -n $service ]] || continue
-    printf '%-16s %-14s %s%s\n' "$service" "$installed" "$target" "$([[ $installed == "$target" ]] && echo "   (unchanged)")"
+    printf '%-24s %-14s %s%s\n' "$service" "$installed" "$target" "$([[ $installed == "$target" ]] && echo "   (unchanged)")"
   done <<<"$1"
   if [[ $POSTGRES_MODE == internal || $KAFKA_MODE == internal || $S3_MODE == internal ]]; then
-    printf '\nThe built-in storages keep their data, but there is no rollback: back them up first (R24).\n'
+    printf '\nThe built-in storages keep their data, but there is no rollback: back them up first.\n'
   fi
   # R38: CPU and memory limits change in the existing docker container; its disk size is left alone.
   local drift
