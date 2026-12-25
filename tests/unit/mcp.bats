@@ -578,7 +578,7 @@ esac'
   run validate_mcp_config
   [ "$status" -eq 2 ]
   [[ $output == *MCP_GREENPLUM_DATABASE* ]]
-  MCP_GREENPLUM_DATABASE=citydrive_db
+  MCP_GREENPLUM_DATABASE=analytics_db
   run validate_mcp_config
   [ "$status" -eq 0 ]
 }

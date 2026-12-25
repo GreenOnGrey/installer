@@ -619,7 +619,7 @@ wizard_personal_mcp() {
   if [[ ${MCP_GREENPLUM:-false} == true ]]; then
     ask MCP_GREENPLUM_HOST "The master of Greenplum" '^[A-Za-z0-9._-]+$' "a host name or an address"
     ask MCP_GREENPLUM_PORT "The port of the PostgreSQL protocol of that master (5432)" '^[0-9]+$' "a port"
-    ask MCP_GREENPLUM_DATABASE "The database of Greenplum (citydrive_db)" '^[A-Za-z0-9_]+$' "a database name"
+    ask MCP_GREENPLUM_DATABASE "The database of Greenplum (analytics_db)" '^[A-Za-z0-9_]+$' "a database name"
     ask MCP_GREENPLUM_SSLMODE "SSL to the master: prefer for the company CA seen by the image, verify-full for a check" \
       '^(disable|allow|prefer|require|verify-ca|verify-full)$' "a mode of SSL"
   fi
