@@ -17,7 +17,7 @@ The config file `/etc/greenongrey/installer.env` stays where it is, and secrets 
 `update`:
 
 1. checks the stand. With a problem it stops with code `15` and changes nothing;
-2. shows the plan: each service with its installed and target version, and a reminder about backups;
+2. shows the plan: each service and Nabu plugin with its installed and target version, and a reminder about backups;
 3. asks for confirmation. Without a terminal `--yes` is required; `--dry-run` only shows the plan;
 4. removes all pins (below) and runs the whole `install` with the versions of this release.
 

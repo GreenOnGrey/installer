@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 # shellcheck disable=SC2034,SC2016,SC2030,SC2031,SC2153,SC2329
-# FTR.INFRA.INST-0001 R29, DOC-02: docs/reference.md has a row for every parameter and every exit code, and the
-# links between the documents lead to files and headings that exist.
+# FTR.INFRA.INST-0001 R29, DOC-02, DOC-03: docs/reference.md has a row for every parameter and every exit code, and the
+# links between the documents lead to files and headings that exist, without requirement-number references.
 
 load helpers
 
@@ -35,6 +35,11 @@ row() { grep -qE "^\| [^|]*\`$1\`" "$REF"; }
 anchors() {
   awk '/^```/ { code = !code; next } !code && /^#+ / { sub(/^#+ /, ""); print }' "$1" |
     tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9 _-]//g; s/ /-/g'
+}
+
+@test "DOC-03: user documentation has no requirement-number references" {
+  run grep -RnE '\(R[0-9]+[a-z]?\)|\bR[0-9]+[a-z]?\b' "$ROOT"/README.md "$ROOT"/docs/*.md
+  [ "$status" -eq 1 ]
 }
 
 @test "R29: the links between the documents lead to files and headings that exist" {

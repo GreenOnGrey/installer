@@ -24,7 +24,7 @@ A server enabled on a running stand is deployed by `update mcp-servers` alone, w
 
 ## A site of the company network
 
-The servers reach the internet and, besides it, the networks of `MCP_EGRESS_ALLOW`: the private ranges are closed to them, and the list opens the listed networks in the network policy. Give the networks of the systems the servers must reach, not the whole company network. The web search does not use the list: it reads pages through DeepSeek, and an address of the company network stays unreadable (`FTR.INFRA.MCPS-0003` R7).
+The servers reach the internet and, besides it, the networks of `MCP_EGRESS_ALLOW`: the private ranges are closed to them, and the list opens the listed networks in the network policy. Give the networks of the systems the servers must reach, not the whole company network. The web search does not use the list: it reads pages through DeepSeek, and an address of the company network stays unreadable.
 
 ## Memory
 

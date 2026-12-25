@@ -391,6 +391,7 @@ EOF
   run public_prepare
   [ "$status" -eq 0 ] || { cat "$BATS_TEST_TMPDIR/out"; false; }
   [[ $output == *"203-0-113-7.sslip.io"* && $output == *"limits certificates"* ]]
+  [[ $output != *"(R18)"* ]]
 }
 
 @test "DOM-05: DNS points elsewhere: code 19 without the wizard, nothing requested" {

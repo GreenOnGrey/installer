@@ -76,6 +76,38 @@ installed() {
   [ "${#lines[@]}" -eq 1 ]
 }
 
+@test "UPD-04 (U): the plan lists installed Nabu plugins with installed and target versions" {
+  installed '{"nabu-core":"v0.3.4","nabu-plugin-dashboards":"v0.7.12","nabu-plugin-memory":"v0.4.18"}' '{}'
+  NABU_PLUGINS=dashboards
+  NABU_PLUGIN_DASHBOARDS_VERSION=v0.7.13
+  NABU_PLUGIN_MEMORY_VERSION=v0.4.19
+  run update_plan
+  [[ $output == *$'nabu-plugin-dashboards\tv0.7.12\tv0.7.13'* ]]
+  [[ $output == *$'nabu-plugin-memory\tv0.4.18\tv0.4.18'* ]]
+}
+
+@test "UPD-04 (U): the plan shows a selected plugin that is not installed yet" {
+  installed '{}' '{}'
+  NABU_PLUGINS=memory
+  NABU_PLUGIN_MEMORY_VERSION=v0.4.19
+  run update_plan
+  [[ $output == *$'nabu-plugin-memory\t-\tv0.4.19'* ]]
+}
+
+@test "UPD-04 (U): print_plan shows plugin versions and marks unchanged rows" {
+  run print_plan $'nabu-plugin-dashboards\tv0.7.12\tv0.7.13\nnabu-plugin-memory\tv0.4.18\tv0.4.18'
+  [[ $output == *"nabu-plugin-dashboards"*"v0.7.12"*"v0.7.13"* ]]
+  [[ $output == *"nabu-plugin-memory"*"v0.4.18"*"(unchanged)"* ]]
+}
+
+@test "UPD-05: a plugin rollback checks the nabu-plugin chart and names the plugin option" {
+  hm() { echo "hm $*" >>"$CALLS"; echo "apiVersion: v2"; }
+  run check_downgrades $'nabu-plugin-dashboards\tv0.7.13\tv0.7.12'
+  [ "$status" -eq 2 ]
+  called "hm show chart oci://ghcr.io/greenongrey/charts/nabu-plugin --version $NABU_CHART_VERSION"
+  [[ $output == *"nabu-plugin-dashboards v0.7.13 → v0.7.12"* && $output == *"remove the plugin from NABU_PLUGINS"* ]]
+}
+
 @test "UPD-05: going back without the annotation of the chart: code 2" {
   hm() { echo "apiVersion: v2"; }
   run check_downgrades $'nabu-core\tv0.4.0\tv0.3.4'
@@ -98,6 +130,7 @@ installed() {
 @test "UPD-08: built-in storages: the plan reminds of a backup" {
   run print_plan ""
   [[ $output == *"back them up first"* ]]
+  [[ $output != *"(R"* ]]
   POSTGRES_MODE=external KAFKA_MODE=external S3_MODE=external
   run print_plan ""
   [[ $output != *"back them up"* ]]
