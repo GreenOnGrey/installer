@@ -109,6 +109,8 @@ Built-in or external, each on its own ([resources.md](resources.md)).
 | `PUBLIC_IP` | empty | The external address of the machine; empty: detected. With `TLS_TERMINATION=external`, the address of the load balancer, which the DNS check compares the hosts with |
 | `HAMMURAPI_WEB_HOST` | `hammurapi` | Host of the site of Hammurapi |
 | `HAMMURAPI_API_HOST` | `hammurapi-api` | Host of its API |
+| `ISHTAR_WEB_HOST` | `ishtar` | Host of the site of Ishtar |
+| `ISHTAR_API_HOST` | `ishtar-api` | Host of its API |
 | `PUBLIC_EXTRA_HOSTS` | `nabu nabu-api` | Other hosts of the certificate; the wizard sets those of the products |
 | `CERT_NAME` | `greenongrey-public` | The shared certificate of the built-in ingress |
 | `TLS_TERMINATION` | `ingress` | `ingress`: TLS on the ingress, with certificates of Let's Encrypt or of `ACME_ISSUER`. `external`: a load balancer in front terminates TLS and sends HTTP to port 80; no cert-manager, no certificates ([external-kubernetes.md](external-kubernetes.md#tls-on-a-load-balancer)) |
@@ -136,7 +138,7 @@ Built-in or external, each on its own ([resources.md](resources.md)).
 
 | Key | Default | Meaning |
 |---|---|---|
-| `PRODUCTS` | `nabu` | `nabu`, `nabu,hammurapi`, `hammurapi` (with `NABU_MODE=external`), or empty for the stand only |
+| `PRODUCTS` | `nabu` | `nabu`, `nabu,hammurapi`, `nabu,ishtar`, `hammurapi` (with `NABU_MODE=external`), or empty for the stand only |
 | `NABU_MODE` | `internal` | `external`: Hammurapi connects to another Nabu |
 | `NABU_URL`, `NABU_CLIENT_ID` | empty | That Nabu: the `https://` address of its API and the client of Hammurapi |
 | `NABU_CLIENT_SECRET` | secret | The secret of that client |
@@ -154,8 +156,11 @@ Built-in or external, each on its own ([resources.md](resources.md)).
 | `BOOTSTRAP_LLM_API_KEY` | secret, optional | The model key of the first connection of Nabu |
 | `HAMMURAPI_GIT_PROVIDER` | `github` | Where the repositories of Hammurapi live: `github` or `gitlab` |
 | `HAMMURAPI_GITHUB_APP_ID`, `HAMMURAPI_GITHUB_CLIENT_ID` | empty | The GitHub App of Hammurapi |
+| `ISHTAR_GITHUB_CLIENT_ID` | empty | OAuth App client id of Ishtar for GitHub sign-in |
 | `HAMMURAPI_GITHUB_APP_PRIVATE_KEY` | secret | Its private key; usually `HAMMURAPI_GITHUB_APP_PRIVATE_KEY_FILE` with the `.pem` |
 | `HAMMURAPI_GITHUB_CLIENT_SECRET` | secret | Its client secret |
+| `ISHTAR_GITHUB_CLIENT_SECRET` | secret | OAuth App client secret of Ishtar for GitHub sign-in |
+| `ISHTAR_NABU_CLIENT_SECRET` | secret | Secret of the client `ishtar` of Nabu when `NABU_MODE=external` |
 | `HAMMURAPI_GITLAB_URL` | empty | `gitlab`: the address of GitLab; empty — `https://gitlab.com` |
 | `HAMMURAPI_GITLAB_CLIENT_ID` | empty | `gitlab`: the OAuth application of Hammurapi in GitLab |
 | `HAMMURAPI_GITLAB_CLIENT_SECRET` | secret | Its secret |

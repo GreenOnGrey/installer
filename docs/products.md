@@ -7,12 +7,14 @@
 | `nabu` (the default) | Nabu |
 | `nabu,hammurapi` | Nabu and Hammurapi, connected to each other |
 | `hammurapi` with `NABU_MODE=external` | Hammurapi, connected to a Nabu that runs elsewhere. Without `NABU_MODE=external`, Nabu is installed too |
+| `nabu,ishtar` | Nabu and Ishtar (the portal of maturity and anomalies), connected to each other; `ishtar` alone adds Nabu too |
 | empty | The storages and observability only |
 
 The products roll out after the stand passes its checks. They use the same `bin/nabu-deploy` and `bin/hammurapi-deploy` that the CI of each product runs, at the versions of [`config/versions.env`](../config/versions.env). They need public access (`PUBLIC_ACCESS=true`) for HTTPS and OAuth callbacks. Each product gets its hosts of the domain:
 
 - Nabu: `nabu.` for the site and `nabu-api.` for the API;
-- Hammurapi: `hammurapi.` and `hammurapi-api.`.
+- Hammurapi: `hammurapi.` and `hammurapi-api.`;
+- Ishtar: `ishtar.` and `ishtar-api.`.
 
 A component that its own CI has deployed, with no record of the installer in the ConfigMap `installer/installer-products`, is left alone. It is listed in `skipped` of the JSON result.
 
@@ -22,6 +24,20 @@ A component that its own CI has deployed, with no record of the installer in the
 
 - **GitHub** (`AUTH_PROVIDER=github`): create an OAuth App for Nabu under **Settings → Developer settings → OAuth Apps**, with the callback `https://nabu-api.<domain>/auth/callback`. Set `NABU_GITHUB_CLIENT_ID` and the secret `NABU_GITHUB_CLIENT_SECRET`. `GITHUB_ALLOWED_ORG` limits sign-in to the members of an organization. Hammurapi signs people in through its own GitHub App, described below.
 - **OpenID Connect** (`AUTH_PROVIDER=oidc`): one client for all products, with the callbacks `https://nabu-api.<domain>/auth/callback` and `https://hammurapi-api.<domain>/api/v1/auth/callback`. Set `OIDC_ISSUER`, `OIDC_CLIENT_ID`, the secret `OIDC_CLIENT_SECRET` and, for the sign-in button, `OIDC_PROVIDER_NAME`.
+
+## Ishtar
+
+Ishtar requires Nabu (`NABU_URL`, `NABU_CLIENT_ID` and `NABU_CLIENT_SECRET` are mandatory for
+`ishtar-core`). The installer adds Nabu to `PRODUCTS` when Ishtar is requested without an external
+Nabu, creates the client `ishtar` in Nabu with the delegation right and rolls out `ishtar-core`,
+`ishtar-web` and the five built-in plugins (`tests-coverage`, `docs-presence`, `rfc-presence`,
+`metrics-dashboard`, `logs-grafana`). The built-in plugins are registered in Ishtar at start.
+
+With `AUTH_PROVIDER=github` Ishtar needs its own OAuth App: callback
+`https://ishtar-api.<domain>/api/v1/auth/callback`, variables `ISHTAR_GITHUB_CLIENT_ID` and the
+secret `ISHTAR_GITHUB_CLIENT_SECRET`. With `AUTH_PROVIDER=oidc` the shared OIDC client is used, add
+the callback to its redirect URIs. Backstage and Grafana are external: configure them in Ishtar →
+Administration → Settings; service agents and the Grafana MCP are created in Nabu.
 
 ## Nabu
 

@@ -1,0 +1,14 @@
+image: { repository: ghcr.io/greenongrey/ishtar-core, tag: "", pullPolicy: IfNotPresent }
+imagePullSecrets: [{ name: ghcr-pull }]
+publicBaseDomain: ""
+hosts: { web: ishtar, api: ishtar-api }
+existingSecrets:
+  config: ishtar-config
+  secrets: ishtar-secrets
+config: {}
+ingress: { className: traefik, tls: true }
+replicas: { api: 1, worker: 1, scheduler: 1 }
+resources:
+  api: { requests: { cpu: 50m, memory: 64Mi }, limits: { cpu: "1", memory: 512Mi } }
+  worker: { requests: { cpu: 50m, memory: 64Mi }, limits: { cpu: "1", memory: 512Mi } }
+  scheduler: { requests: { cpu: 20m, memory: 32Mi }, limits: { cpu: 200m, memory: 128Mi } }

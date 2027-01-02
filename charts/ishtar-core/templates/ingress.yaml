@@ -1,0 +1,24 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: ishtar-api
+  labels: {{- include "ishtar.labels" . | nindent 4 }}
+  annotations:
+    traefik.ingress.kubernetes.io/router.middlewares: ""
+spec:
+  ingressClassName: {{ .Values.ingress.className }}
+  {{- if .Values.ingress.tls }}
+  tls:
+    - hosts: ["{{ .Values.hosts.api }}.{{ .Values.publicBaseDomain }}"]
+      secretName: ishtar-api-tls
+  {{- end }}
+  rules:
+    - host: "{{ .Values.hosts.api }}.{{ .Values.publicBaseDomain }}"
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: ishtar-core
+                port: { number: 8080 }

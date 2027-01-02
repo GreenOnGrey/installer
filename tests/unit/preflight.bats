@@ -248,7 +248,7 @@ esac'
   [ "$(grep -o 'delete namespace [a-z]*' "$CALLS" | tr '\n' ' ')" = \
     "delete namespace nabu delete namespace mcp delete namespace storages delete namespace installer " ]
   # The label selector covers the namespaces of bin/*-deploy too.
-  called "part-of in (nabu,hammurapi,landing,installer)"
+  called "part-of in (nabu,hammurapi,ishtar,landing,installer)"
 }
 
 @test "CLI-08 (U): uninstall of an external target without anything of the installer changes nothing" {

@@ -1,0 +1,32 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: worker
+  labels: {{- include "ishtar.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicas.worker }}
+  selector:
+    matchLabels: { app.kubernetes.io/name: ishtar-core, app.kubernetes.io/instance: {{ .Release.Name }}, app.kubernetes.io/component: worker }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: ishtar-core, app.kubernetes.io/instance: {{ .Release.Name }}, app.kubernetes.io/component: worker }
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets: {{ toYaml . | nindent 8 }}
+      {{- end }}
+      initContainers:
+        - name: migrate
+          image: "{{ .Values.image.repository }}:{{ required "image.tag" .Values.image.tag }}"
+          args: ["migrate"]
+          {{- include "ishtar.env" . | nindent 10 }}
+          {{- with .Values.resources.scheduler }}
+          resources: {{ toYaml . | nindent 12 }}
+          {{- end }}
+      containers:
+        - name: worker
+          image: "{{ .Values.image.repository }}:{{ required "image.tag" .Values.image.tag }}"
+          args: ["worker"]
+          {{- include "ishtar.env" . | nindent 10 }}
+          {{- with .Values.resources.worker }}
+          resources: {{ toYaml . | nindent 12 }}
+          {{- end }}

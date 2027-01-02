@@ -1,0 +1,6 @@
+apiVersion: v2
+name: ishtar-plugin
+description: Built-in Ishtar plugin (FTR.ISH.CMN-0001 R11, R16)
+type: application
+version: 0.1.0
+appVersion: "1.0.0"
