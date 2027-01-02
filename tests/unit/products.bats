@@ -66,6 +66,7 @@ nabu_github() {
   printf '#!/usr/bin/env bash\necho "nabu-deploy $*" >>"$CALLS"\ncat >/dev/null\n' >"$PRODUCT_BIN/nabu-deploy"
   recorded_products() { echo '{"nabu-asr":"v0.3.0"}'; }
   check_nabu_client_secret() { :; }
+  check_ishtar_nabu_client_secret() { :; }
   run deploy_products_of nabu-asr
   [ "$status" -eq 0 ]
   run cat "$CALLS"
