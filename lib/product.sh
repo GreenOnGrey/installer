@@ -13,10 +13,11 @@ PRODUCT_INPUTS_READ=0
 # Nabu of this install. Never taken from the environment, so a NABU_CLIENT_SECRET of an external Nabu
 # cannot replace it.
 declare -gA GENERATED_INPUTS=()
-readonly GENERATED_KEYS=(NABU_BOOTSTRAP_CLIENT_SECRET)
+readonly GENERATED_KEYS=(NABU_BOOTSTRAP_CLIENT_SECRET NABU_ISHTAR_CLIENT_SECRET)
 
 nabu_ns() { echo "${NABU_NAMESPACE:-nabu}"; }
 hammurapi_ns() { echo "${HAMMURAPI_NAMESPACE:-hammurapi}"; }
+ishtar_ns() { echo "${ISHTAR_NAMESPACE:-ishtar}"; }
 
 # product_list — the products of PRODUCTS, one per line.
 product_list() { tr ', ' '\n\n' <<<"${PRODUCTS:-}" | sed '/^$/d'; }
@@ -80,6 +81,7 @@ check_product_charts_tls() {
   local -a charts=()
   has_product nabu && charts+=(NABU_CHART_VERSION)
   has_product hammurapi && charts+=(HAMMURAPI_CHART_VERSION)
+  has_product ishtar && charts+=(ISHTAR_CHART_VERSION)
   for chart in "${charts[@]}"; do
     [[ $(printf '%s\n%s\n' "$TLS_EXTERNAL_CHART_MIN" "${!chart}" | sort -V | head -1) == "$TLS_EXTERNAL_CHART_MIN" ]] ||
       die "$E_USAGE" "TLS_TERMINATION=external needs the charts of the products from $TLS_EXTERNAL_CHART_MIN: $chart is ${!chart} in config/versions.env of this release; versions are not set per machine — upgrade the installer"
@@ -90,8 +92,8 @@ validate_products() {
   local p
   while read -r p; do
     case $p in
-      nabu | hammurapi) ;;
-      *) die "$E_USAGE" "PRODUCTS: nabu, hammurapi or both, not '$p'" ;;
+      nabu | hammurapi | ishtar) ;;
+      *) die "$E_USAGE" "PRODUCTS: nabu, hammurapi, ishtar or a combination, not '$p'" ;;
     esac
   done < <(product_list)
   case ${NABU_MODE:-internal} in
@@ -101,11 +103,11 @@ validate_products() {
   if nabu_external && has_product nabu; then
     die "$E_USAGE" "NABU_MODE=external: Nabu is not installed here, so leave nabu out of PRODUCTS"
   fi
-  # R11: Hammurapi does not work without Nabu.
-  if has_product hammurapi && ! nabu_external && ! has_product nabu; then
+  # R11: Hammurapi and Ishtar do not work without Nabu.
+  if { has_product hammurapi || has_product ishtar; } && ! nabu_external && ! has_product nabu; then
     PRODUCTS="nabu,$PRODUCTS"
     export PRODUCTS
-    log "PRODUCTS: Hammurapi needs Nabu, so Nabu is installed too"
+    log "PRODUCTS: the products need Nabu, so Nabu is installed too"
   fi
   [[ -n $(product_list) ]] || return 0
   local what="PRODUCTS=$(product_list | paste -sd, -)"
@@ -130,6 +132,15 @@ validate_products() {
       ;;
     *) die "$E_USAGE" "AUTH_PROVIDER must be github or oidc, not '$AUTH_PROVIDER'" ;;
   esac
+  if has_product ishtar; then
+    case ${AUTH_PROVIDER:-} in
+      github)
+        require_param "$what" ISHTAR_GITHUB_CLIENT_ID
+        require_product_secret "$what" ISHTAR_GITHUB_CLIENT_SECRET
+        ;;
+      oidc) ;;
+    esac
+  fi
   has_product hammurapi || return 0
   require_param "$what" HAMMURAPI_SPEC_REPO
   case $(hammurapi_git) in
@@ -173,7 +184,7 @@ validate_products() {
 products_preflight() {
   # R11: the address of the model of the company network becomes the networks of the payload before any change.
   resolve_model_address
-  has_product hammurapi || return 0
+  { has_product hammurapi || has_product ishtar; } || return 0
   step preflight
   if ! nabu_external; then
     if nabu_of_ci; then
@@ -219,12 +230,16 @@ save_product_inputs() {
 # An inputs secret that cannot be read is not an empty one: a second secret generated here would leave the two
 # sides of the client with different hashes, and every call of Hammurapi to Nabu would end in invalid_client.
 ensure_nabu_client() {
-  has_product hammurapi && ! nabu_external || return 0
+  { has_product hammurapi || has_product ishtar; } && ! nabu_external || return 0
   read_product_inputs
   [[ -n $PRODUCT_INPUTS ]] ||
-    die "$E_CLUSTER" "failed to read $NS_STATE/$PRODUCT_INPUTS_SECRET: the secret of the client of Hammurapi in Nabu is unknown, and a new one would not match the hash Nabu keeps; nothing was changed"
-  [[ -z $(stored_input NABU_BOOTSTRAP_CLIENT_SECRET) ]] || return 0
-  GENERATED_INPUTS[NABU_BOOTSTRAP_CLIENT_SECRET]="nabu_$(openssl rand -hex 32)"
+    die "$E_CLUSTER" "failed to read $NS_STATE/$PRODUCT_INPUTS_SECRET: the secret of the product client in Nabu is unknown, and a new one would not match the hash Nabu keeps; nothing was changed"
+  if has_product hammurapi && [[ -z $(stored_input NABU_BOOTSTRAP_CLIENT_SECRET) ]]; then
+    GENERATED_INPUTS[NABU_BOOTSTRAP_CLIENT_SECRET]="nabu_$(openssl rand -hex 32)"
+  fi
+  if has_product ishtar && [[ -z $(stored_input NABU_ISHTAR_CLIENT_SECRET) ]]; then
+    GENERATED_INPUTS[NABU_ISHTAR_CLIENT_SECRET]="nabu_$(openssl rand -hex 32)"
+  fi
 }
 
 # hammurapi_nabu_secret — the secret of the client of Hammurapi: given for an external Nabu, generated for
@@ -240,6 +255,17 @@ hammurapi_nabu_secret() {
   fi
 }
 
+# ishtar_nabu_secret — the secret of the client ishtar: given for an external Nabu, generated locally.
+ishtar_nabu_secret() {
+  if nabu_external; then
+    product_secret ISHTAR_NABU_CLIENT_SECRET
+  elif [[ -n ${GENERATED_INPUTS[NABU_ISHTAR_CLIENT_SECRET]:-} ]]; then
+    printf '%s' "${GENERATED_INPUTS[NABU_ISHTAR_CLIENT_SECRET]}"
+  else
+    printf '%s' "$(stored_input NABU_ISHTAR_CLIENT_SECRET)"
+  fi
+}
+
 # kept_key <ns> <secret> <key> — a key an installed product already uses, or a new one: changing it would
 # make stored data unreadable (codes 24 of bin/*-deploy).
 kept_key() {
@@ -251,12 +277,21 @@ kept_key() {
 
 # nabu_bootstrap_clients — BOOTSTRAP_CLIENTS of Nabu: the client of Hammurapi, if it is installed here.
 nabu_bootstrap_clients() {
-  has_product hammurapi || return 0
-  local hash
-  # The hash of the value without line ends: the very same string is what Hammurapi sends (FTR.NAB.CMN-0001 R17a).
-  hash=$(printf '%s' "$(hammurapi_nabu_secret)" | sha256sum | awk '{print $1}')
-  jq -cn --arg h "$hash" --arg url "https://${HAMMURAPI_WEB_HOST:-hammurapi}.$PUBLIC_DOMAIN" \
-    '[{name: "hammurapi", secretSha256: $h, url: $url, agents: []}]'
+  has_product hammurapi || has_product ishtar || return 0
+  local args=() items='[]'
+  if has_product hammurapi; then
+    local hash
+    hash=$(printf '%s' "$(hammurapi_nabu_secret)" | sha256sum | awk '{print $1}')
+    items=$(jq -cn --argjson base "$items" --arg h "$hash" --arg url "https://${HAMMURAPI_WEB_HOST:-hammurapi}.$PUBLIC_DOMAIN" \
+      '$base + [{name: "hammurapi", secretSha256: $h, url: $url, agents: []}]')
+  fi
+  if has_product ishtar; then
+    local ihash
+    ihash=$(printf '%s' "$(ishtar_nabu_secret)" | sha256sum | awk '{print $1}')
+    items=$(jq -cn --argjson base "$items" --arg h "$ihash" --arg url "https://${ISHTAR_API_HOST:-ishtar-api}.$PUBLIC_DOMAIN" \
+      '$base + [{name: "ishtar", secretSha256: $h, url: $url, agents: []}]')
+  fi
+  printf '%s' "$items"
 }
 
 # check_nabu_client_secret — the hash of the secret Hammurapi holds must be the one Nabu keeps for its client
@@ -271,6 +306,17 @@ check_nabu_client_secret() {
   hash=$(printf '%s' "$secret" | sha256sum | awk '{print $1}')
   [[ $hash == "$(jq -r '.[] | select(.name == "hammurapi") | .secretSha256' <<<"$stored" 2>/dev/null)" ]] && return 0
   die "$E_DEPLOY" "the client hammurapi of Nabu keeps the hash of another secret: $(hammurapi_ns)/hammurapi-secrets NABU_CLIENT_SECRET does not match $(nabu_ns)/nabu-secrets BOOTSTRAP_CLIENTS, so Hammurapi cannot sign in to Nabu"
+}
+
+check_ishtar_nabu_client_secret() {
+  has_product nabu && has_product ishtar && ! nabu_external || return 0
+  local secret stored hash
+  secret=$(secret_key "$(ishtar_ns)" ishtar-secrets NABU_CLIENT_SECRET 2>/dev/null || true)
+  stored=$(secret_key "$(nabu_ns)" nabu-secrets BOOTSTRAP_CLIENTS 2>/dev/null || true)
+  [[ -n $secret && -n $stored ]] || return 0
+  hash=$(printf '%s' "$secret" | sha256sum | awk '{print $1}')
+  [[ $hash == "$(jq -r '.[] | select(.name == "ishtar") | .secretSha256' <<<"$stored" 2>/dev/null)" ]] && return 0
+  die "$E_DEPLOY" "the client ishtar of Nabu keeps the hash of another secret: $(ishtar_ns)/ishtar-secrets NABU_CLIENT_SECRET does not match $(nabu_ns)/nabu-secrets BOOTSTRAP_CLIENTS"
 }
 
 # nabu_model_egress — the networks of the models of the company network as a JSON array: the agent pods and the
@@ -380,11 +426,47 @@ hammurapi_payload() {
        NABU_CLIENT_SECRET: $ENV.P_NABU_SECRET} | nonempty)}'
 }
 
+# ishtar_payload <component> — the stdin of bin/ishtar-deploy.
+ishtar_payload() {
+  local repo=${ISHTAR_IMAGE_REPO:-ghcr.io/greenongrey}
+  if [[ $1 == ishtar-web || $1 == ishtar-plugin-* ]]; then
+    jq -cn --arg image "$repo/$1" '{image: $image}'
+    return
+  fi
+  local ns nabu_url nabu_id="ishtar" oidc_secret="" gh_secret=""
+  ns=$(ishtar_ns)
+  if nabu_external; then
+    nabu_url=${NABU_URL%/}
+  else
+    nabu_url="https://${NABU_API_HOST:-nabu-api}.$PUBLIC_DOMAIN"
+  fi
+  if [[ $AUTH_PROVIDER == oidc ]]; then oidc_secret=$(product_secret OIDC_CLIENT_SECRET); else gh_secret=$(product_secret ISHTAR_GITHUB_CLIENT_SECRET); fi
+  P_OIDC_SECRET=$oidc_secret P_GH_SECRET=$gh_secret P_NABU_SECRET=$(ishtar_nabu_secret) \
+    P_TOKEN_KEY=$(kept_key "$ns" ishtar-secrets TOKEN_ENCRYPTION_KEY) \
+    jq -cn --arg image "$repo/ishtar-core" --arg provider "$AUTH_PROVIDER" \
+    --arg gh_id "${ISHTAR_GITHUB_CLIENT_ID:-${NABU_GITHUB_CLIENT_ID:-}}" \
+    --arg org "${GITHUB_ALLOWED_ORG:-}" --arg issuer "${OIDC_ISSUER:-}" --arg oidc_id "${OIDC_CLIENT_ID:-}" \
+    --arg oidc_name "${OIDC_PROVIDER_NAME:-}" --arg admins "$BOOTSTRAP_ADMINS" \
+    --arg nabu_url "$nabu_url" --arg nabu_id "$nabu_id" --arg api_host "${ISHTAR_API_HOST:-ishtar-api}" --arg domain "$PUBLIC_DOMAIN" '
+    def nonempty: with_entries(select(.value != null and .value != ""));
+    {image: $image,
+     config: ({AUTH_PROVIDER: $provider, BOOTSTRAP_ADMINS: $admins, NABU_URL: $nabu_url, NABU_CLIENT_ID: $nabu_id,
+       PUBLIC_BASE_URL: ("https://" + $api_host + "." + $domain)}
+       + (if $provider == "github" then {GITHUB_CLIENT_ID: $gh_id, GITHUB_ALLOWED_ORG: $org}
+          else {OIDC_ISSUER: $issuer, OIDC_CLIENT_ID: $oidc_id, OIDC_PROVIDER_NAME: $oidc_name} end) | nonempty),
+     secrets: ({TOKEN_ENCRYPTION_KEY: $ENV.P_TOKEN_KEY, NABU_CLIENT_SECRET: $ENV.P_NABU_SECRET,
+       GITHUB_CLIENT_SECRET: $ENV.P_GH_SECRET, OIDC_CLIENT_SECRET: $ENV.P_OIDC_SECRET} | nonempty)}'
+}
+
+# ishtar_plugins — built-in plugins of Ishtar, comma separated.
+ishtar_plugins() { echo "tests-coverage docs-presence rfc-presence metrics-dashboard logs-grafana"; }
+
 # product_payload <component>
 product_payload() {
   case $1 in
     nabu-*) nabu_payload "$1" ;;
     hammurapi-*) hammurapi_payload "$1" ;;
+    ishtar-*) ishtar_payload "$1" ;;
   esac
 }
 
@@ -494,7 +576,16 @@ deploy_products() {
     fi
     deploy_pair hammurapi-deploy "$(hammurapi_ns)" hammurapi "$HAMMURAPI_CORE_VERSION" "$HAMMURAPI_WEB_VERSION" "$HAMMURAPI_CHART_VERSION"
   fi
+  if has_product ishtar; then
+    deploy_component ishtar-deploy "$(ishtar_ns)" ishtar-core "$ISHTAR_CORE_VERSION" "$ISHTAR_CHART_VERSION"
+    deploy_component ishtar-deploy "$(ishtar_ns)" ishtar-web "$ISHTAR_WEB_VERSION" "$ISHTAR_CHART_VERSION"
+    local plugin
+    for plugin in $(ishtar_plugins); do
+      deploy_component ishtar-deploy "$(ishtar_ns)" "ishtar-plugin-$plugin" "$ISHTAR_PLUGIN_VERSION" "$ISHTAR_CHART_VERSION"
+    done
+  fi
   check_nabu_client_secret
+  check_ishtar_nabu_client_secret
   ok "products: $(product_list | paste -sd, -)"
 }
 
@@ -513,10 +604,12 @@ deploy_products_of() {
       ;& # the recogniser is a product of nabu-deploy as well: its script, namespace and chart are the ones below
     nabu-*) script=nabu-deploy ns=$(nabu_ns) chart=$NABU_CHART_VERSION ;;
     hammurapi-*) script=hammurapi-deploy ns=$(hammurapi_ns) chart=$HAMMURAPI_CHART_VERSION ;;
+    ishtar-*) script=ishtar-deploy ns=$(ishtar_ns) chart=$ISHTAR_CHART_VERSION ;;
   esac
   deploy_component "$script" "$ns" "$component" "${!var}" "$chart" ||
     die "$E_USAGE" "$component belongs to the CI of its product: update it there"
   check_nabu_client_secret
+  check_ishtar_nabu_client_secret
 }
 
 # products_summary — addresses of the products, and what is still to be done by hand.
@@ -534,5 +627,9 @@ products_summary() {
     fi
     printf '              webhook of the repositories: https://%s.%s/hooks/v1/git (application/json), events pushes, pull requests,\n              reviews, review comments and issue comments;\n' "${HAMMURAPI_API_HOST:-hammurapi-api}" "$PUBLIC_DOMAIN"
     printf '              its secret is the key WEBHOOK_SECRET of the secret %s/hammurapi-secrets\n' "$(hammurapi_ns)"
+  fi
+  if has_product ishtar; then
+    printf '\nIshtar        https://%s.%s   API https://%s.%s\n' "${ISHTAR_WEB_HOST:-ishtar}" "$PUBLIC_DOMAIN" "${ISHTAR_API_HOST:-ishtar-api}" "$PUBLIC_DOMAIN"
+    printf '              configure Backstage and Grafana in the administration; service agents are created in Nabu\n'
   fi
 }

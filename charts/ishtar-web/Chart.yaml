@@ -1,0 +1,6 @@
+apiVersion: v2
+name: ishtar-web
+description: Ishtar web SPA (FTR.ISH.CMN-0001)
+type: application
+version: 0.1.0
+appVersion: "1.0.0"

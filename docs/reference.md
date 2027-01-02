@@ -136,7 +136,7 @@ Built-in or external, each on its own ([resources.md](resources.md)).
 
 | Key | Default | Meaning |
 |---|---|---|
-| `PRODUCTS` | `nabu` | `nabu`, `nabu,hammurapi`, `hammurapi` (with `NABU_MODE=external`), or empty for the stand only |
+| `PRODUCTS` | `nabu` | `nabu`, `nabu,hammurapi`, `nabu,ishtar`, `hammurapi` (with `NABU_MODE=external`), or empty for the stand only |
 | `NABU_MODE` | `internal` | `external`: Hammurapi connects to another Nabu |
 | `NABU_URL`, `NABU_CLIENT_ID` | empty | That Nabu: the `https://` address of its API and the client of Hammurapi |
 | `NABU_CLIENT_SECRET` | secret | The secret of that client |

@@ -1,0 +1,8 @@
+pluginId: tests.coverage
+name: tests-coverage
+image: { repository: ghcr.io/greenongrey/ishtar-plugin-tests-coverage, tag: "", pullPolicy: IfNotPresent }
+imagePullSecrets: [{ name: ghcr-pull }]
+existingSecret: ""
+service: { port: 8080 }
+replicas: 1
+resources: { requests: { cpu: 20m, memory: 32Mi }, limits: { cpu: 200m, memory: 128Mi } }

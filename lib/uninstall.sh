@@ -3,7 +3,7 @@
 # and their data stay: the installer holds only their connection secrets, which go with the namespace.
 
 # Namespaces the installer and bin/*-deploy create carry this label; values of the products come first.
-readonly OWNED_PART_OF=(nabu hammurapi landing installer)
+readonly OWNED_PART_OF=(nabu hammurapi ishtar landing installer)
 
 # owned_namespaces — labelled namespaces in removal order: products, then the stand, storages and the
 # state last, so the operators outlive the objects they serve.

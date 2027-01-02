@@ -1,0 +1,267 @@
+#!/usr/bin/env bash
+# ishtar-deploy <ishtar-core|ishtar-web|ishtar-plugin-<name>> <tag> <chart_version> [--allow-key-rotation]
+#
+# Rolls out Ishtar on the stand (FTR.ISH.CMN-0001 R28): namespace ishtar, shared storages of the
+# stand, external integrations (Backstage, Grafana) configured in the administration.
+#   stdin   JSON with configuration and secrets; never reaches disk, arguments or logs
+#   stdout  log; the last line is the JSON result
+# Codes: 17 a rollout is running; 20 the stand is not ready; 21 core is missing; 22 namespace;
+# 23 secrets and configuration; 25 Helm release; 27 pod readiness.
+set -euo pipefail
+
+ROOT=$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)
+# shellcheck source=../lib/common.sh
+source "$ROOT/lib/common.sh"
+
+readonly E_STAND=20 E_NO_CORE=21 E_NS=22 E_SECRETS=23 E_HELM=25 E_READY=27
+NS=${ISHTAR_NAMESPACE:-ishtar}
+CHART_REPO=${CHART_REPO:-oci://ghcr.io/greenongrey/charts}
+REGISTRY=${REGISTRY:-ghcr.io}
+DEPLOY_LOCK_DIR=${DEPLOY_LOCK_DIR:-/var/lock}
+STATUS_CMD=${STATUS_CMD:-"$ROOT/installer"}
+WEB_HOST=${ISHTAR_WEB_HOST:-ishtar}
+API_HOST=${ISHTAR_API_HOST:-ishtar-api}
+PLUGIN_IDS=(tests.coverage docs.presence rfc.presence metrics.dashboard logs.grafana)
+PLUGIN_NAMES=(tests-coverage docs-presence rfc-presence metrics-dashboard logs-grafana)
+
+COMPONENT="" TAG="" CHART_VERSION="" ALLOW_KEY_ROTATION=0
+FIRST_INSTALL=false BASE_DOMAIN="" REVISION="" PAYLOAD="" HELM_REG="" FAIL_MSG=""
+
+usage() {
+  echo "usage: ishtar-deploy <ishtar-core|ishtar-web|ishtar-plugin-<name>> <vX.Y.Z> <chart version> [--allow-key-rotation]" >&2
+  exit "$E_USAGE"
+}
+
+fail() {
+  FAIL_MSG=$2
+  die "$1" "$2"
+}
+
+result() {
+  local code=$1 status=success
+  ((code == 0)) || status=failure
+  [[ -n $HELM_REG ]] && rm -f "$HELM_REG"
+  jq -cn --arg s "$status" --arg c "$COMPONENT" --arg t "$TAG" --arg r "$REVISION" \
+    --argjson first "$FIRST_INSTALL" --arg d "$BASE_DOMAIN" --arg chart "$CHART_VERSION" \
+    --argjson code "$code" --arg e "$FAIL_MSG" --arg web "$WEB_HOST" --arg api "$API_HOST" \
+    '{status: $s, component: $c, tag: $t, chartVersion: $chart, revision: $r, firstInstall: $first,
+      publicBaseDomain: $d, code: $code}
+     + (if $d != "" then {webUrl: "https://\($web).\($d)", apiUrl: "https://\($api).\($d)"} else {} end)
+     + (if $s == "failure" then {error: (if $e == "" then "code \($code)" else $e end)} else {} end)'
+}
+
+parse_args() {
+  (($# >= 3)) || usage
+  COMPONENT=$1 TAG=$2 CHART_VERSION=$3
+  shift 3
+  while (($#)); do
+    case $1 in
+      --allow-key-rotation) ALLOW_KEY_ROTATION=1 ;;
+      *) usage ;;
+    esac
+    shift
+  done
+  case $COMPONENT in ishtar-core | ishtar-web | ishtar-plugin-[a-z0-9]*) ;; *) usage ;; esac
+  [[ $COMPONENT =~ ^ishtar-plugin-[a-z0-9][a-z0-9-]*$ ]] || [[ $COMPONENT != ishtar-plugin-* ]] || usage
+  [[ $TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "$E_USAGE" "tag '$TAG' is not in the format vX.Y.Z"
+  [[ $CHART_VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "$E_USAGE" "chart version '$CHART_VERSION' is not in the format X.Y.Z"
+}
+
+payload() { printf '%s' "$PAYLOAD" | jq -r "$1 // empty"; }
+
+read_payload() {
+  if [[ -t 0 ]]; then PAYLOAD='{}'; else PAYLOAD=$(cat); [[ -n $PAYLOAD ]] || PAYLOAD='{}'; fi
+  printf '%s' "$PAYLOAD" | jq -e 'type == "object"' >/dev/null 2>&1 || fail "$E_SECRETS" "stdin: a JSON object is expected"
+}
+
+acquire_deploy_lock() {
+  exec 8>>"$DEPLOY_LOCK_DIR/ishtar-deploy-$COMPONENT.lock"
+  flock -n 8 || fail "$E_LOCKED" "a rollout of $COMPONENT is already running on this machine"
+}
+
+check_stand() {
+  step stand
+  local st cfg=()
+  [[ -f ${INSTALLER_CONFIG:-} ]] && cfg=(--config "$INSTALLER_CONFIG")
+  st=$(INSTALLER_STAND_ONLY=1 bash "$STATUS_CMD" status --json --no-color "${cfg[@]}" 2>/dev/null) || true
+  jq -e . >/dev/null 2>&1 <<<"$st" || fail "$E_STAND" "the stand does not answer: installer status --json"
+  if [[ $(jq -r '.ok' <<<"$st") != true ]]; then
+    fail "$E_STAND" "the stand is not ready: $(jq -r '[.checks[] | select(.ok | not) | "\(.name): \(.message)"] | join("; ")' <<<"$st")"
+  fi
+  [[ $(jq -r '.public.enabled' <<<"$st") == true ]] || fail "$E_STAND" "public access of the stand is off (PUBLIC_ACCESS=true)"
+  ingress_from_status "$st"
+  BASE_DOMAIN=$(jq -r '.public.baseDomain // empty' <<<"$st")
+  [[ -n $BASE_DOMAIN ]] || fail "$E_STAND" "the stand did not report a base domain"
+  ok "the stand is ready, domain $BASE_DOMAIN"
+}
+
+check_order() {
+  if hm status ishtar-core -n "$NS" >/dev/null 2>&1; then
+    [[ $COMPONENT == ishtar-core ]] && FIRST_INSTALL=false
+  else
+    [[ $COMPONENT != ishtar-core ]] && fail "$E_NO_CORE" "roll out ishtar-core first"
+    FIRST_INSTALL=true
+  fi
+  if [[ $COMPONENT == ishtar-web ]] && ! hm status ishtar-web -n "$NS" >/dev/null 2>&1; then
+    FIRST_INSTALL=true
+  fi
+  if [[ $COMPONENT == ishtar-plugin-* ]]; then
+    hm status ishtar-core -n "$NS" >/dev/null 2>&1 || fail "$E_NO_CORE" "roll out ishtar-core before a plugin"
+    FIRST_INSTALL=false
+  fi
+}
+
+ensure_namespace() {
+  step namespace
+  kc create namespace "$NS" --dry-run=client -o yaml | kc label --local -f - "app.kubernetes.io/part-of=ishtar" -o yaml | kc apply -f - >/dev/null ||
+    fail "$E_NS" "failed to create namespace $NS"
+}
+
+ghcr_pull() {
+  local token
+  token=$(payload .ghcrPullToken)
+  if [[ -z $token ]]; then
+    kc -n "$NS" get secret ghcr-pull >/dev/null 2>&1 || return 0
+    token=$(kc -n "$NS" get secret ghcr-pull -o jsonpath='{.data.\.dockerconfigjson}' | base64 -d | jq -r --arg r "$REGISTRY" '.auths[$r].password // empty')
+    [[ -n $token ]] || return 0
+  fi
+  printf '%s' "$token" | jq -Rc --arg ns "$NS" --arg reg "$REGISTRY" '
+    {auths: {($reg): {username: "ishtar", password: ., auth: ("ishtar:" + . | @base64)}}} as $cfg
+    | {apiVersion: "v1", kind: "Secret", type: "kubernetes.io/dockerconfigjson",
+       metadata: {name: "ghcr-pull", namespace: $ns, labels: {"app.kubernetes.io/managed-by": "ishtar-deploy"}},
+       data: {".dockerconfigjson": ($cfg | tojson | @base64)}}' | kc apply -f - >/dev/null ||
+    fail "$E_SECRETS" "failed to write ghcr-pull to $NS"
+}
+
+secret_get() { kc -n "$NS" get secret "$1" -o "jsonpath={.data.$2}" 2>/dev/null | base64 -d 2>/dev/null || true; }
+gen_secret() { openssl rand -hex 32; }
+
+ensure_config() {
+  step configuration
+  local token_key nabu_secret github_secret oidc_secret
+  token_key=$(payload .secrets.TOKEN_ENCRYPTION_KEY); [[ -n $token_key ]] || token_key=$(secret_get ishtar-secrets TOKEN_ENCRYPTION_KEY)
+  [[ -n $token_key ]] || token_key=$(gen_secret)
+  nabu_secret=$(payload .secrets.NABU_CLIENT_SECRET); [[ -n $nabu_secret ]] || nabu_secret=$(secret_get ishtar-secrets NABU_CLIENT_SECRET)
+  [[ -n $nabu_secret ]] || nabu_secret=$(gen_secret)
+  github_secret=$(payload .secrets.GITHUB_CLIENT_SECRET); [[ -n $github_secret ]] || github_secret=$(secret_get ishtar-secrets GITHUB_CLIENT_SECRET)
+  oidc_secret=$(payload .secrets.OIDC_CLIENT_SECRET); [[ -n $oidc_secret ]] || oidc_secret=$(secret_get ishtar-secrets OIDC_CLIENT_SECRET)
+
+  local args=(--from-literal=TOKEN_ENCRYPTION_KEY="$token_key" --from-literal=NABU_CLIENT_SECRET="$nabu_secret")
+  [[ -n $github_secret ]] && args+=(--from-literal=GITHUB_CLIENT_SECRET="$github_secret")
+  [[ -n $oidc_secret ]] && args+=(--from-literal=OIDC_CLIENT_SECRET="$oidc_secret")
+  # The database: copy of the connection of the stand with the database name ishtar.
+  local conn
+  conn=$(secret_get hammurapi-postgres-conn uri)
+  [[ -n $conn ]] || conn=$(secret_get nabu-postgres-conn uri)
+  [[ -n $conn ]] || conn=$(payload .config.DATABASE_URL)
+  if [[ -n $conn ]]; then
+    conn=${conn%/*}/ishtar
+    args+=(--from-literal=DATABASE_URL="$conn")
+  else
+    args+=(--from-literal=DATABASE_URL="postgres://ishtar:ishtar@postgres-rw.storages.svc.cluster.local:5432/ishtar?sslmode=disable")
+  fi
+  kc -n "$NS" create secret generic ishtar-secrets "${args[@]}" --dry-run=client -o yaml | kc apply -f - >/dev/null ||
+    fail "$E_SECRETS" "failed to write ishtar-secrets"
+
+  local i image id secret builtin="[" profile
+  for i in "${!PLUGIN_IDS[@]}"; do
+    id=${PLUGIN_IDS[$i]} image=${PLUGIN_NAMES[$i]}
+    secret=$(secret_get "ishtar-plugin-$image" secret)
+    [[ -n $secret ]] || secret=$(gen_secret)
+    kc -n "$NS" create secret generic "ishtar-plugin-$image" \
+      --from-literal=secret="$secret" --from-literal=nabuUrl="https://${API_HOST}.${BASE_DOMAIN}" \
+      --from-literal=nabuClientId=ishtar --from-literal=nabuClientSecret="$nabu_secret" \
+      --dry-run=client -o yaml | kc apply -f - >/dev/null ||
+      fail "$E_SECRETS" "failed to write the secret of plugin $id"
+    builtin+="{\"name\":\"$id\",\"baseUrl\":\"http://ishtar-plugin-$image:8080\",\"secret\":\"$secret\"},"
+  done
+  builtin="${builtin%,}]"
+
+  local cm_args=()
+  while IFS=$'\t' read -r profile value; do
+    [[ -n $profile && -n $value ]] && cm_args+=(--from-literal="$profile=$value")
+  done < <(printf '%s' "$PAYLOAD" | jq -r '.config // {} | to_entries[] | "\(.key)\t\(.value | tostring)"')
+  cm_args+=(--from-literal=BUILTIN_PLUGINS="$builtin")
+  kc -n "$NS" create configmap ishtar-config "${cm_args[@]}" --dry-run=client -o yaml | kc apply -f - >/dev/null ||
+    fail "$E_SECRETS" "failed to write ishtar-config"
+}
+
+helm_login() {
+  local token
+  token=$(payload .ghcrPullToken)
+  if [[ -z $token ]]; then
+    token=$(kc -n "$NS" get secret ghcr-pull -o jsonpath='{.data.\.dockerconfigjson}' 2>/dev/null |
+      base64 -d | jq -r --arg r "$REGISTRY" '.auths[$r].password // empty') || token=""
+  fi
+  HELM_REG=$(mktemp -p /dev/shm ishtar-helm-XXXXXX.json 2>/dev/null || mktemp)
+  export HELM_REGISTRY_CONFIG=$HELM_REG
+  if [[ -z $token ]]; then
+    echo '{}' >"$HELM_REG"
+    return 0
+  fi
+  printf '%s' "$token" | helm registry login "$REGISTRY" --username ishtar --password-stdin >/dev/null 2>&1 ||
+    fail "$E_HELM" "failed to sign in to $REGISTRY"
+}
+
+helm_deploy() {
+  step helm
+  helm_login
+  local image chart args ingress=()
+  image=$(payload .image)
+  chart=$COMPONENT
+  [[ $COMPONENT == ishtar-plugin-* ]] && chart=ishtar-plugin
+  args=(upgrade --install "$COMPONENT" "$CHART_REPO/$chart" --version "$CHART_VERSION"
+    -n "$NS" --set-string "publicBaseDomain=$BASE_DOMAIN"
+    --set-string "hosts.web=$WEB_HOST" --set-string "hosts.api=$API_HOST"
+    --atomic --wait --timeout "${HELM_TIMEOUT:-10m}")
+  mapfile -t ingress < <(ingress_helm_args)
+  args+=("${ingress[@]}")
+  if [[ $COMPONENT == ishtar-plugin-* ]]; then
+    local name=${COMPONENT#ishtar-plugin-}
+    local i id="$name"
+    for i in "${!PLUGIN_NAMES[@]}"; do
+      [[ ${PLUGIN_NAMES[$i]} == "$name" ]] && id=${PLUGIN_IDS[$i]}
+    done
+    args+=(--set-string "name=$name" --set-string "pluginId=$id" --set-string "existingSecret=$COMPONENT")
+    args+=(--set "image.repository=$REGISTRY/${GITHUB_REPOSITORY_OWNER:-greenongrey}/$COMPONENT")
+  fi
+  [[ -n $image ]] && args+=(--set-string "image.repository=$image")
+  args+=(--set-string "image.tag=$TAG")
+  log "helm upgrade --install $COMPONENT $TAG (chart $CHART_VERSION)"
+  if ! hm "${args[@]}" >&2; then
+    fail "$E_HELM" "release $COMPONENT $TAG was not deployed, Helm restored the previous revision"
+  fi
+  wait_product_certificate "$NS" "$COMPONENT" 2>/dev/null || true
+  REVISION=$(hm status "$COMPONENT" -n "$NS" -o json 2>/dev/null | jq -r '.version // empty')
+}
+
+wait_ready() {
+  step ready
+  local d deploys=(web)
+  [[ $COMPONENT == ishtar-core ]] && deploys=(api worker scheduler)
+  [[ $COMPONENT == ishtar-plugin-* ]] && deploys=("${COMPONENT#ishtar-plugin-}")
+  for d in "${deploys[@]}"; do
+    if ! kc -n "$NS" rollout status "deploy/$d" --timeout=5m >/dev/null 2>&1; then
+      fail "$E_READY" "$d is not ready"
+    fi
+  done
+  ok "$COMPONENT $TAG is ready (revision $REVISION)"
+}
+
+on_exit() {
+  local rc=$?
+  result "$rc"
+  exit "$rc"
+}
+trap on_exit EXIT
+
+parse_args "$@"
+read_payload
+acquire_deploy_lock
+check_stand
+ensure_namespace
+ghcr_pull
+[[ $COMPONENT == ishtar-core || $COMPONENT == ishtar-plugin-* ]] && ensure_config
+check_order
+helm_deploy
+wait_ready

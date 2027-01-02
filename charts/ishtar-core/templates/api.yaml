@@ -1,0 +1,36 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api
+  labels: {{- include "ishtar.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicas.api }}
+  selector:
+    matchLabels: { app.kubernetes.io/name: ishtar-core, app.kubernetes.io/instance: {{ .Release.Name }}, app.kubernetes.io/component: api }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: ishtar-core, app.kubernetes.io/instance: {{ .Release.Name }}, app.kubernetes.io/component: api }
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets: {{ toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: api
+          image: "{{ .Values.image.repository }}:{{ required "image.tag" .Values.image.tag }}"
+          args: ["api"]
+          ports: [{ name: http, containerPort: 8080 }, { name: service, containerPort: 9100 }]
+          {{- include "ishtar.env" . | nindent 10 }}
+          readinessProbe: { httpGet: { path: /readyz, port: 9100 } }
+          livenessProbe: { httpGet: { path: /healthz, port: 9100 } }
+          {{- with .Values.resources.api }}
+          resources: {{ toYaml . | nindent 12 }}
+          {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ishtar-core
+  labels: {{- include "ishtar.labels" . | nindent 4 }}
+spec:
+  selector: { app.kubernetes.io/name: ishtar-core, app.kubernetes.io/instance: {{ .Release.Name }}, app.kubernetes.io/component: api }
+  ports: [{ name: http, port: 8080, targetPort: http }, { name: service, port: 9100, targetPort: service }]

@@ -283,6 +283,10 @@ public_hosts() {
     hm status hammurapi-core -n "${HAMMURAPI_NAMESPACE:-hammurapi}" >/dev/null 2>&1; then
     hosts+=("${HAMMURAPI_WEB_HOST:-hammurapi}" "${HAMMURAPI_API_HOST:-hammurapi-api}")
   fi
+  if [[ $products == *,ishtar,* ]] ||
+    hm status ishtar-core -n "${ISHTAR_NAMESPACE:-ishtar}" >/dev/null 2>&1; then
+    hosts+=("${ISHTAR_WEB_HOST:-ishtar}" "${ISHTAR_API_HOST:-ishtar-api}")
+  fi
   if observability_enabled; then hosts+=(grafana); fi
   # shellcheck disable=SC2206 # a list of names
   hosts+=(${PUBLIC_EXTRA_HOSTS:-})
